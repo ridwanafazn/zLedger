@@ -128,6 +128,23 @@ docker compose exec -T postgres pg_dump -U finledger finledger | gzip > /root/zl
 
 Pulihkan: `gunzip -c file.sql.gz | docker compose exec -T postgres psql -U finledger finledger`.
 
+## VPS yang sudah punya Caddy (port 80/443 terpakai)
+
+Bila VPS sudah menjalankan reverse proxy lain, jangan jalankan service `caddy` di stack ini.
+Pakai override dan jalankan service yang diperlukan saja:
+
+```bash
+cd /opt/zledger/deploy
+docker compose -f compose.yaml -f compose.shared-proxy.yaml up -d --build postgres redis kafka app
+```
+
+Lalu tambahkan blok di `Caddyfile.shared-proxy.example` ke Caddyfile proxy yang sudah ada
+(cadangkan dulu, jalankan `caddy validate`, baru `caddy reload`). Nama jaringan di
+`compose.shared-proxy.yaml` harus sama dengan jaringan Docker milik proxy itu. Perbarui dengan
+perintah `up -d --build` yang sama; jangan memakai `docker compose up` tanpa nama service.
+
+Catatan: `DOMAIN` tetap harus ada di `.env` karena compose memeriksa seluruh file.
+
 ## Yang terbuka ke internet
 
 Caddy hanya meneruskan `/api/*`, `/actuator/health`, `/actuator/prometheus`, dan dokumentasi
