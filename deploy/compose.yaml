@@ -1,0 +1,141 @@
+# ============================================================================
+# FinLedger Engine - stack produksi untuk satu VPS (2 vCPU / 4 GB).
+#
+# Jalankan dari folder deploy/ (compose.yaml terdeteksi otomatis):
+#   cp .env.example .env   # lalu isi nilainya
+#   docker compose up -d --build
+#
+# Hanya Caddy yang membuka port ke luar (80/443). Postgres, Redis, Kafka dan
+# aplikasi hanya terjangkau dari jaringan internal compose.
+#
+# Kafka bersifat opsional lewat profil "kafka" (lihat COMPOSE_PROFILES di .env).
+# Tanpa Kafka, checkout tetap sukses; event "poin diberikan" di outbox menumpuk
+# (PENDING lalu FAILED) dan akan terlihat di tab System Proof Center.
+# ============================================================================
+name: zledger
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: finledger
+      POSTGRES_USER: finledger
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?isi DB_PASSWORD di deploy/.env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finledger -d finledger"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Menyimpan idempotency key, refresh token dan lock: pakai AOF agar tidak
+    # hilang saat restart, dan tolak tulis (bukan buang data) bila penuh.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    profiles: ["kafka"]
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 0
+      KAFKA_PROCESS_ROLES: controller,broker
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 0@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      # Aplikasi ada di container lain, jadi alamat yang diiklankan harus nama service.
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      # Satu broker: tanpa ini consumer group tidak bisa terbentuk (default replikasi = 3).
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+      CLUSTER_ID: oolb5PTbW0GZH0uh5yBQvw
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "/usr/bin/kafka-topics --bootstrap-server localhost:9092 --list >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: zledger-engine:prod
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+        required: false   # hanya dipakai bila profil kafka aktif
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: 8080
+      DB_HOST: postgres
+      DB_NAME: finledger
+      DB_USERNAME: finledger
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      JWT_SECRET: ${JWT_SECRET:?isi JWT_SECRET di deploy/.env (minimal 32 byte)}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?isi ADMIN_PASSWORD di deploy/.env}
+      MERCHANT_PASSWORD: ${MERCHANT_PASSWORD:?isi MERCHANT_PASSWORD di deploy/.env}
+      CUSTOMER_PASSWORD: ${CUSTOMER_PASSWORD:?isi CUSTOMER_PASSWORD di deploy/.env}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://localhost}
+      STORAGE_TYPE: local
+      STORAGE_LOCAL_PATH: /app/data/blob-store
+      # Di belakang Caddy: pakai header X-Forwarded-* agar URL Swagger berskema https.
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx640m -XX:+ExitOnOutOfMemoryError
+    volumes:
+      - app_data:/app/data
+    mem_limit: 1g
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      DOMAIN: ${DOMAIN:?isi DOMAIN di deploy/.env}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 128m
+
+volumes:
+  postgres_data:
+  redis_data:
+  kafka_data:
+  app_data:
+  caddy_data:
+  caddy_config:

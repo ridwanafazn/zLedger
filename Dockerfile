@@ -22,6 +22,10 @@ WORKDIR /app
 
 # Non-root user for security
 RUN addgroup -S spring && adduser -S spring -G spring
+
+# Storage lokal bukti bayar dibuat saat startup; direktorinya harus bisa ditulis
+# user non-root. Mount volume di /app/data supaya file bertahan antar-deploy.
+RUN mkdir -p /app/data/blob-store && chown -R spring:spring /app/data
 USER spring:spring
 
 # Copy jar from build stage

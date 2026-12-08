@@ -1,0 +1,20 @@
+# Reverse proxy + HTTPS otomatis (Let's Encrypt). DOMAIN diisi dari deploy/.env.
+# Hanya path yang memang dipakai frontend/dokumentasi yang diteruskan ke aplikasi;
+# sisanya (mis. /actuator/env, /actuator/metrics) dijawab 404.
+{$DOMAIN} {
+	encode zstd gzip
+
+	@exposed path /api/* /actuator/health /actuator/prometheus /swagger-ui /swagger-ui/* /swagger-ui.html /v3/api-docs /v3/api-docs/*
+	handle @exposed {
+		reverse_proxy app:8080 {
+			# Biarkan request panjang (checkout/rekonsiliasi) selesai dulu.
+			transport http {
+				response_header_timeout 120s
+			}
+		}
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}
