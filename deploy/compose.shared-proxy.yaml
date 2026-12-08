@@ -1,0 +1,20 @@
+# Override untuk VPS yang SUDAH punya reverse proxy (Caddy) di port 80/443.
+# Aplikasi bergabung ke jaringan Docker proxy itu, dan proxy meneruskan domain
+# zLedger ke "zledger-app:8080" (lihat Caddyfile.shared-proxy.example).
+#
+#   docker compose -f compose.yaml -f compose.shared-proxy.yaml up -d --build postgres redis app kafka
+#
+# Service "caddy" milik stack ini TIDAK dijalankan (tidak disebut di perintah di atas).
+# Ganti nama jaringan di bawah bila proxy yang ada memakai jaringan lain.
+services:
+  app:
+    networks:
+      default: {}
+      shared-proxy:
+        aliases:
+          - zledger-app
+
+networks:
+  shared-proxy:
+    name: sela-vps_default
+    external: true

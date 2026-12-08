@@ -1,0 +1,20 @@
+# Blok tambahan untuk Caddyfile reverse proxy yang sudah ada di VPS
+# (dipakai bersama compose.shared-proxy.yaml). Ganti domain sesuai kebutuhan.
+# Tanpa domain sendiri, awalan apa pun di depan <ip-dengan-minus>.sslip.io
+# mengarah ke IP VPS dan mendapat sertifikat Let's Encrypt otomatis.
+zledger.191-222-34-92.sslip.io {
+	encode zstd gzip
+
+	@exposed path /api/* /actuator/health /actuator/prometheus /swagger-ui /swagger-ui/* /swagger-ui.html /v3/api-docs /v3/api-docs/*
+	handle @exposed {
+		reverse_proxy zledger-app:8080 {
+			transport http {
+				response_header_timeout 120s
+			}
+		}
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}
