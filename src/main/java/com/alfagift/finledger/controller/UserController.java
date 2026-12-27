@@ -41,7 +41,7 @@ public class UserController {
     })
     public ResponseEntity<UserResponse> create(
             @Valid @RequestBody UserCreateRequest request,
-            @Parameter(hidden = true) @RequestHeader("X-Idempotency-Key") String idempotencyKey) {
+            @RequestHeader("X-Idempotency-Key") String idempotencyKey) {
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(userService.create(request, idempotencyKey));

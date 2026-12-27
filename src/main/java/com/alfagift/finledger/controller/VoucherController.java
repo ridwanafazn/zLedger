@@ -85,7 +85,7 @@ public class VoucherController {
     public ResponseEntity<VoucherRedemptionResponse> redeem(
             @PathVariable UUID voucherId,
             @RequestBody(required = false) VoucherRedeemRequest request,
-            @Parameter(hidden = true) @RequestHeader("X-Idempotency-Key") String idempotencyKey,
+            @RequestHeader("X-Idempotency-Key") String idempotencyKey,
             Authentication authentication) {
 
         String ownerId = (request != null && request.getOwnerId() != null && !request.getOwnerId().isBlank())

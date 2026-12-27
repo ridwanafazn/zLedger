@@ -84,7 +84,7 @@ public class LedgerController {
     })
     @PostMapping("/checkout")
     public ResponseEntity<CheckoutResponse> checkout(
-            @Parameter(hidden = true) @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey,
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody CheckoutRequest request,
             @Parameter(hidden = true) Authentication authentication) {
         WalletAccess.requireOwner(authentication, request.getOwnerId());
@@ -116,7 +116,7 @@ public class LedgerController {
             @RequestParam @NotNull UUID voucherId,
             @RequestParam @NotNull Integer points,
             @RequestParam(required = false) String idempotencyKey,
-            @Parameter(hidden = true) @RequestHeader(value = "X-Idempotency-Key", required = false) String headerKey,
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String headerKey,
             @Parameter(hidden = true) Authentication authentication) {
         WalletAccess.requireOwner(authentication, ownerId);
         String effectiveKey = (headerKey != null && !headerKey.isBlank()) ? headerKey : idempotencyKey;
@@ -247,7 +247,7 @@ public class LedgerController {
             @Parameter(description = "ID transaksi asal", example = "550e8400-e29b-41d4-a716-446655440000")
             @PathVariable UUID transactionId,
             @Valid @RequestBody ReversalRequest request,
-            @Parameter(hidden = true) @RequestHeader("X-Idempotency-Key") String idempotencyKey) {
+            @RequestHeader("X-Idempotency-Key") String idempotencyKey) {
 
         return ResponseEntity.ok(ledgerService.reverseTransaction(transactionId, request.getReason()));
     }

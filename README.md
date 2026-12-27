@@ -209,7 +209,8 @@ Mekanisme keamanan tambahan:
   seketika — bukan menunggu JWT kedaluwarsa.
 - Registrasi publik tidak dapat memilih role (cegah privilege escalation). Dompetnya dibuat dalam transaksi yang sama, dengan saldo awal demo dari `WELCOME_BALANCE_IDR` (500.000) dan `WELCOME_BALANCE_POINTS` (5.000); isi `0` untuk mematikannya. Akun demo `customer` dan `merchant` mendapat dompet yang sama saat aplikasi dinyalakan, bila belum punya.
 
-> Di Swagger UI, klik **Authorize** dan tempel token untuk mencoba endpoint terproteksi.
+> Di Swagger UI, klik **Authorize** dan tempel `accessToken` (tanpa kata `Bearer`) untuk mencoba endpoint terproteksi.
+> Endpoint yang memakai kunci idempotency menampilkan kolom `X-Idempotency-Key`; isi teks unik per aksi.
 > Error 401/403 juga berformat RFC 7807.
 
 ## Endpoint API (Ringkasan)

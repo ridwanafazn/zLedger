@@ -61,7 +61,7 @@ public class SettlementController {
     })
     public ResponseEntity<SettlementResponse> create(
             @Valid @RequestBody SettlementCreateRequest request,
-            @Parameter(hidden = true) @RequestHeader("X-Idempotency-Key") String idempotencyKey) {
+            @RequestHeader("X-Idempotency-Key") String idempotencyKey) {
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(settlementService.create(request, idempotencyKey));
@@ -95,7 +95,7 @@ public class SettlementController {
     })
     public ResponseEntity<SettlementResponse> pay(
             @PathVariable UUID settlementId,
-            @Parameter(hidden = true) @RequestHeader("X-Idempotency-Key") String idempotencyKey) {
+            @RequestHeader("X-Idempotency-Key") String idempotencyKey) {
 
         return ResponseEntity.ok(settlementService.pay(settlementId, idempotencyKey));
     }

@@ -89,6 +89,20 @@ class AdminInspectionIntegrationTest {
     }
 
     @Test
+    @DisplayName("Swagger bisa dipakai login dan menampilkan kolom kunci idempotency")
+    void apiDocsAreUsable() throws Exception {
+        JsonNode docs = objectMapper.readTree(mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        assertThat(docs.at("/components/securitySchemes/bearerAuth/scheme").asText()).isEqualTo("bearer");
+        assertThat(docs.at("/security/0").has("bearerAuth")).isTrue();
+        for (String path : List.of("/ledger/checkout", "/settlements", "/users", "/vouchers/{voucherId}/redeem")) {
+            JsonNode parameters = docs.get("paths").get("/api/v1" + path).get("post").get("parameters");
+            assertThat(parameters.findValuesAsText("name")).contains("X-Idempotency-Key");
+        }
+    }
+
+    @Test
     @DisplayName("Daftar outbox bisa disaring dan dibagi per halaman")
     void listsOutbox() throws Exception {
         asAdmin("/outbox?size=2").andExpect(status().isOk())
