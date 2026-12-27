@@ -7,6 +7,9 @@ import com.alfagift.finledger.dto.CheckoutRequest;
 import com.alfagift.finledger.dto.CheckoutRequest.TenderDetail;
 import com.alfagift.finledger.repository.AccountRepository;
 import com.alfagift.finledger.service.LedgerService;
+import com.alfagift.finledger.support.TestRedis;
+import com.alfagift.finledger.dto.CheckoutResponse;
+import com.alfagift.finledger.infrastructure.IdempotencyRejectedException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,7 +23,10 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -29,6 +35,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Integration test konkurensi (Sprint B).
@@ -52,6 +59,7 @@ class LedgerConcurrencyIntegrationTest {
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
+        TestRedis.register(registry);
         // Port mati: jangan sampai tes ikut mengambil event dari Kafka development
         registry.add("spring.kafka.bootstrap-servers", () -> "localhost:1");
     }
@@ -121,6 +129,54 @@ class LedgerConcurrencyIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /**
+     * Dipanggil tanpa header HTTP, jadi aspect Redis tidak ikut: sama seperti Redis yang baru kosong.
+     */
+    @Test
+    @DisplayName("Kunci yang sama hanya menagih sekali walau Redis tidak mengingatnya")
+    void sameKeyChargesOnceWithoutRedis() throws Exception {
+        String key = "retry-" + UUID.randomUUID();
+        ExecutorService pool = Executors.newFixedThreadPool(5);
+        try {
+            List<Future<CheckoutResponse>> attempts = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                attempts.add(pool.submit(() -> pay(key, "150000.00")));
+            }
+            Set<UUID> transactions = new HashSet<>();
+            for (Future<CheckoutResponse> attempt : attempts) {
+                transactions.add(attempt.get(30, TimeUnit.SECONDS).getTransactionId());
+            }
+            assertThat(transactions).hasSize(1);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // Saldo tersisa 50.000, jadi pembayaran baru pasti ditolak; percobaan ulang harus tetap berhasil.
+        CheckoutResponse replay = pay(key, "150000.00");
+        assertThat(replay.getStatus()).isEqualTo("SUCCESS");
+        assertThat(replay.getPointsEarned()).isEqualByComparingTo("150");
+        assertThat(replay.getBalanceRemaining()).isEqualByComparingTo("50000");
+        assertThat(accountRepository.findById(customerAccountId).orElseThrow().getBalance())
+                .isEqualByComparingTo("50000");
+
+        assertThatThrownBy(() -> pay(key, "10000.00"))
+                .isInstanceOf(IdempotencyRejectedException.class);
+    }
+
+    private CheckoutResponse pay(String key, String amount) {
+        return ledgerService.processMultiTenderPayment(CheckoutRequest.builder()
+                .ownerId(customerOwner)
+                .merchantId(merchantOwner)
+                .totalAmount(new BigDecimal(amount))
+                .currency(Currency.IDR)
+                .idempotencyKey(key)
+                .tenders(List.of(TenderDetail.builder()
+                        .currency(Currency.IDR)
+                        .amount(new BigDecimal(amount))
+                        .build()))
+                .build());
     }
 
     private boolean attemptCheckout(String idempotencyKey, CountDownLatch startGate) {

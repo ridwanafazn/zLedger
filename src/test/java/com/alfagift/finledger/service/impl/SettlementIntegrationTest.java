@@ -23,6 +23,7 @@ import com.alfagift.finledger.repository.LedgerEntryRepository;
 import com.alfagift.finledger.service.LedgerService;
 import com.alfagift.finledger.service.ReconciliationService;
 import com.alfagift.finledger.service.SettlementService;
+import com.alfagift.finledger.support.TestRedis;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -65,6 +66,7 @@ class SettlementIntegrationTest {
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
+        TestRedis.register(registry);
         // Port mati: jangan sampai tes ikut mengambil event dari Kafka development
         registry.add("spring.kafka.bootstrap-servers", () -> "localhost:1");
     }

@@ -91,7 +91,8 @@ public class AdminInspectionServiceImpl implements AdminInspectionService {
 
     @Override
     public IdempotencyInspectionResponse inspectIdempotency(String key) {
-        String pattern = IDEMPOTENCY_PREFIX + "*:" + key;
+        // Karakter glob pada kunci dicari apa adanya, bukan sebagai pola.
+        String pattern = IDEMPOTENCY_PREFIX + "*:" + key.replaceAll("[\\\\*?\\[\\]]", "\\\\$0");
         List<IdempotencyInspectionResponse.Entry> entries = new ArrayList<>();
 
         try (Cursor<String> cursor = redisTemplate.scan(

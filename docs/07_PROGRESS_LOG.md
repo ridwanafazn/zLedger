@@ -10,9 +10,8 @@
 3. Jalankan aplikasi: `mvn spring-boot:run` (port 8080).
 4. Login: `POST /api/v1/auth/login` (`admin/admin123`).
 5. Registrasi user baru: `POST /api/v1/auth/register`.
-6. Jalankan test: `mvn test` (unit, tanpa Docker) / `mvn verify` (butuh Docker dan Redis di
-   `localhost:6379`; hanya `AuthIntegrationTest` dan `RewardIntegrationTest` yang
-   menyalakan Redis sendiri).
+6. Jalankan test: `mvn test` (unit, tanpa Docker) / `mvn verify` (butuh Docker;
+   PostgreSQL dan Redis dinyalakan sendiri oleh test).
 7. Cek status fase di tabel bawah; lanjutkan dari fase berstatus 🚧.
 
 ## Status Fase
@@ -115,6 +114,7 @@
 | 2026-12-27 | Fase M: non-admin hanya bisa memakai dompet miliknya, poin ≤ 0 ditolak, username pemilik dompet tidak bisa didaftarkan; dokumen diselaraskan dengan kode |
 | 2026-12-27 | Fase N: earn points 1 per Rp1.000 IDR (outbox → Kafka → jurnal `REWARD`), penarikan poin saat refund, event `FAILED` dikirim ulang, checkout hanya pelanggan → merchant, `/ledger/redeem` khusus ADMIN |
 | 2026-12-27 | Rombak frontend "Label Rak" selesai. Aplikasi kini selalu berjalan dalam UTC: sebelumnya waktu mengikuti zona mesin, sehingga uji voucher di `/proof` gagal bila backend jalan di luar Docker. Baris lama dari mesin WIB akan tampil 7 jam lebih maju |
+| 2026-12-27 | Tagihan ganda ditutup: checkout dengan key yang sudah tercatat di jurnal menjawab transaksi aslinya walau Redis kosong, dan kunci proses di Redis hanya 120 detik supaya server yang mati tidak menahan percobaan ulang 24 jam. Refresh token diambil dan dihapus sekaligus. Endpoint admin punya test; semua integration test menyalakan Redis sendiri |
 
 ## Catatan CI
 
@@ -125,7 +125,7 @@
   (`SPRING_PROFILES_ACTIVE=dev` dipakai CI), sehingga `/actuator/prometheus` → 500.
   Diperbaiki di `e26fc9c` dan dijaga oleh regression test.
 - `ci.yml` (setiap push): unit + integration + SpotBugs + JaCoCo. Target < 5 menit.
-- Uji lokal terakhir: **206 unit + 25 integration**, JaCoCo gate 50% terpenuhi.
+- Uji lokal terakhir: **207 unit + 33 integration**, JaCoCo gate 50% terpenuhi.
   Integration test presigned upload memakai container `adobe/s3mock:3.5.2`, sehingga
   jalur S3 nyata ikut diuji di CI.
 - `security-scan.yml` (mingguan/manual/perubahan `pom.xml`): OWASP Dependency-Check.

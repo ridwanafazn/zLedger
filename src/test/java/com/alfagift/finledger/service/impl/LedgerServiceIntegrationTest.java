@@ -15,6 +15,7 @@ import com.alfagift.finledger.repository.AccountRepository;
 import com.alfagift.finledger.repository.JournalTransactionRepository;
 import com.alfagift.finledger.repository.LedgerEntryRepository;
 import com.alfagift.finledger.service.LedgerService;
+import com.alfagift.finledger.support.TestRedis;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
@@ -57,6 +58,7 @@ class LedgerServiceIntegrationTest {
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
+        TestRedis.register(registry);
         // Port mati: jangan sampai tes ikut mengambil event dari Kafka development
         registry.add("spring.kafka.bootstrap-servers", () -> "localhost:1");
         registry.add("kafka.topic.points-awarded", () -> "loyalty-points-awarded-test");
@@ -157,8 +159,8 @@ class LedgerServiceIntegrationTest {
     }
 
     @Test
-    @DisplayName("Integration: Duplicate idempotency key harus ditolak oleh basis data (unique constraint)")
-    void duplicateIdempotencyKeyShouldBeRejectedByDatabase() {
+    @DisplayName("Integration: Kunci idempotency berulang mengembalikan pembayaran pertama")
+    void repeatedIdempotencyKeyShouldReturnTheFirstPayment() {
         // Given - first transaction succeeds
         CheckoutRequest request1 = CheckoutRequest.builder()
                 .ownerId("integration-cust-001")
@@ -173,10 +175,11 @@ class LedgerServiceIntegrationTest {
                         .build()))
                 .build();
 
-        ledgerService.processMultiTenderPayment(request1);
+        CheckoutResponse first = ledgerService.processMultiTenderPayment(request1);
         journalTransactionRepository.flush();
+        BigDecimal balanceAfterFirst = customerAccount.getBalance();
 
-        // When & Then - second request with same idempotency key should fail
+        // When - permintaan identik dengan kunci yang sama
         CheckoutRequest request2 = CheckoutRequest.builder()
                 .ownerId("integration-cust-001")
                 .merchantId("integration-merch-001")
@@ -190,10 +193,14 @@ class LedgerServiceIntegrationTest {
                         .build()))
                 .build();
 
-        assertThatThrownBy(() -> {
-            ledgerService.processMultiTenderPayment(request2);
-            journalTransactionRepository.flush();
-        }).isInstanceOf(RuntimeException.class); // unique constraint violation
+        CheckoutResponse second = ledgerService.processMultiTenderPayment(request2);
+        journalTransactionRepository.flush();
+
+        // Then - transaksi yang sama, tanpa jurnal atau potongan saldo baru
+        assertThat(second.getTransactionId()).isEqualTo(first.getTransactionId());
+        assertThat(journalTransactionRepository.count()).isEqualTo(1);
+        assertThat(accountRepository.findById(customerAccount.getId()).orElseThrow().getBalance())
+                .isEqualByComparingTo(balanceAfterFirst);
     }
 
     @Test

@@ -49,11 +49,11 @@ public class RefreshTokenService {
      * @throws ResponseStatusException 401 bila token tidak dikenal/kedaluwarsa
      */
     public String consume(String token) {
-        String username = redisTemplate.opsForValue().get(PREFIX + token);
+        // Ambil dan hapus sekaligus, supaya dua permintaan bersamaan tidak memakai token yang sama.
+        String username = redisTemplate.opsForValue().getAndDelete(PREFIX + token);
         if (username == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh token tidak valid atau kedaluwarsa");
         }
-        redisTemplate.delete(PREFIX + token);
         redisTemplate.opsForSet().remove(USER_PREFIX + username, token);
         return username;
     }

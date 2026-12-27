@@ -261,4 +261,20 @@ class IdempotencyAspectTest {
         assertThat(valueCaptor.getValue()).startsWith(fingerprint + "\n");
         assertThat(valueCaptor.getValue()).contains("cust-009");
     }
+
+    @Test
+    @DisplayName("Kunci hanya dipegang sebentar selama proses, lalu diperpanjang setelah selesai")
+    void inProgressKeyIsShortLived() throws Throwable {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.setIfAbsent(anyString(), anyString(), any(Duration.class)))
+                .thenReturn(true);
+        AccountResponse response = AccountResponse.builder().ownerId("cust-010").build();
+
+        aspect.execute("S.m", "cached", 86400, "fp", AccountResponse.class, () -> response);
+        aspect.execute("S.m", "no-body", 86400, "fp", null, () -> "selesai");
+
+        verify(valueOperations).setIfAbsent("finledger:idempotency:S.m:cached", "fp", Duration.ofSeconds(120));
+        verify(valueOperations).set(eq("finledger:idempotency:S.m:cached"), anyString(), eq(Duration.ofDays(1)));
+        verify(redisTemplate).expire("finledger:idempotency:S.m:no-body", Duration.ofDays(1));
+    }
 }

@@ -51,6 +51,11 @@ public class IdempotencyAspect {
     private static final String REDIS_PREFIX = "finledger:idempotency:";
     private static final long DEFAULT_TTL_SECONDS = 86_400;
     private static final String SEPARATOR = "\n";
+    /**
+     * Masa kunci selama proses berjalan. Pendek, supaya server yang mati di tengah jalan tidak
+     * mengunci percobaan ulang selama 24 jam. Lewat dari itu, kunci unik di database yang menjaga.
+     */
+    private static final long IN_PROGRESS_TTL_SECONDS = 120;
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
@@ -104,7 +109,8 @@ public class IdempotencyAspect {
         String storedFingerprint = fingerprint == null ? "" : fingerprint;
 
         Boolean acquired = redisTemplate.opsForValue()
-                .setIfAbsent(redisKey, storedFingerprint, Duration.ofSeconds(ttlSeconds));
+                .setIfAbsent(redisKey, storedFingerprint,
+                        Duration.ofSeconds(Math.min(ttlSeconds, IN_PROGRESS_TTL_SECONDS)));
 
         if (Boolean.TRUE.equals(acquired)) {
             try {
@@ -140,10 +146,11 @@ public class IdempotencyAspect {
 
     private void cacheResponse(String redisKey, String fingerprint, Object result,
                                Class<?> returnType, long ttlSeconds) {
-        if (returnType == null || result == null) {
-            return;
-        }
         try {
+            if (returnType == null || result == null) {
+                redisTemplate.expire(redisKey, Duration.ofSeconds(ttlSeconds));
+                return;
+            }
             String json = objectMapper.writeValueAsString(result);
             redisTemplate.opsForValue()
                     .set(redisKey, fingerprint + SEPARATOR + json, Duration.ofSeconds(ttlSeconds));

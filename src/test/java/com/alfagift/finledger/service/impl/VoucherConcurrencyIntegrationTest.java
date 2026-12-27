@@ -9,6 +9,7 @@ import com.alfagift.finledger.repository.AccountRepository;
 import com.alfagift.finledger.repository.VoucherRedemptionRepository;
 import com.alfagift.finledger.repository.VoucherRepository;
 import com.alfagift.finledger.service.VoucherService;
+import com.alfagift.finledger.support.TestRedis;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,6 +54,7 @@ class VoucherConcurrencyIntegrationTest {
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
+        TestRedis.register(registry);
         // Port mati: jangan sampai tes ikut mengambil event dari Kafka development
         registry.add("spring.kafka.bootstrap-servers", () -> "localhost:1");
     }

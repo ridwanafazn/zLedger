@@ -49,6 +49,10 @@ idempoten secara alami (registrasi duplikat → `409`, rotasi token sekali pakai
 Mobile devs MUST include the `X-Idempotency-Key` header on all `POST` and `PATCH` requests. 
 If a network timeout occurs, the mobile app can safely resend the exact same request with the same key. The backend will intercept it via Redis AOP and return the cached success response without double-charging the user's account.
 
+- Selama permintaan pertama masih berjalan, permintaan dengan key yang sama dijawab `409` `IDEMPOTENCY_REJECTED`. Kirim ulang sebentar lagi dengan key yang sama.
+- `POST /ledger/checkout` tetap aman bila Redis kehilangan datanya: jurnal diperiksa lebih dulu, dan pembayaran yang sudah tercatat dijawab dengan `transactionId` aslinya serta saldo terkini.
+- Endpoint lain tidak pernah memproses dua kali, tetapi tanpa respons tersimpan jawabannya `409`.
+
 ## 3. Standardized Error Handling (RFC 7807)
 Never parse random error strings again. Every error returns a consistent JSON:
 ```json

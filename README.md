@@ -293,7 +293,7 @@ Mekanisme keamanan tambahan:
 mvn test
 
 # Integration test dengan Testcontainers (PostgreSQL) — butuh Docker
-# dan Redis di localhost:6379 (atau atur REDIS_HOST/REDIS_PORT)
+# PostgreSQL dan Redis dinyalakan sendiri, tidak perlu docker compose
 docker compose up -d redis
 mvn verify
 ```

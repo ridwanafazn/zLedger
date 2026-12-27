@@ -1,5 +1,6 @@
 package com.alfagift.finledger.security;
 
+import com.alfagift.finledger.support.TestRedis;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -13,12 +14,18 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -46,14 +53,9 @@ class AuthIntegrationTest {
             .withUsername("finledger")
             .withPassword("finledger_test_secret");
 
-    @Container
-    static GenericContainer<?> redis = new GenericContainer<>("redis:7-alpine")
-            .withExposedPorts(6379);
-
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.data.redis.host", redis::getHost);
-        registry.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
+        TestRedis.register(registry);
         // Port mati: jangan sampai tes ikut mengambil event dari Kafka development
         registry.add("spring.kafka.bootstrap-servers", () -> "localhost:1");
     }
@@ -268,6 +270,28 @@ class AuthIntegrationTest {
                                 """.formatted(ownerId)))
                 .andExpect(status().isCreated())
                 .andReturn()).get("id").asText();
+    }
+
+    @Test
+    @DisplayName("Refresh token hanya berlaku sekali walau dipakai bersamaan")
+    void refreshTokenIsSingleUse() throws Exception {
+        String refresh = login("customer", "customer123").get("refreshToken").asText();
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        try {
+            List<Callable<Integer>> calls = Collections.nCopies(8, () -> mockMvc
+                    .perform(post("/api/v1/auth/refresh")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"refreshToken\":\"" + refresh + "\"}"))
+                    .andReturn().getResponse().getStatus());
+            List<Integer> statuses = new ArrayList<>();
+            for (Future<Integer> result : pool.invokeAll(calls)) {
+                statuses.add(result.get());
+            }
+            assertThat(statuses).containsOnly(200, 401);
+            assertThat(statuses.stream().filter(status -> status == 200)).hasSize(1);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     private JsonNode login(String username, String password) throws Exception {

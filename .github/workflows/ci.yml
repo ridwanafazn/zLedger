@@ -18,31 +18,6 @@ jobs:
       # Runner Docker menolak API < 1.40; paksa docker-java memakai versi baru
       DOCKER_API_VERSION: "1.43"
 
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: finledger
-          POSTGRES_USER: finledger
-          POSTGRES_PASSWORD: finledger_dev_secret
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U finledger -d finledger"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -59,15 +34,7 @@ jobs:
 
       - name: Build and run tests
         env:
-          DB_HOST: localhost
-          DB_PORT: 5432
-          DB_NAME: finledger
-          DB_USERNAME: finledger
-          DB_PASSWORD: finledger_dev_secret
-          REDIS_HOST: localhost
-          REDIS_PORT: 6379
-          REDIS_PASSWORD: ""
-          KAFKA_BOOTSTRAP_SERVERS: localhost:9092
+          # PostgreSQL dan Redis untuk integration test dinyalakan oleh Testcontainers
           SPRING_PROFILES_ACTIVE: dev
           JWT_SECRET: ci-only-secret-key-with-at-least-32-bytes-1234
           ADMIN_PASSWORD: admin123

@@ -17,6 +17,7 @@ import com.alfagift.finledger.dto.ReversalResponse;
 import com.alfagift.finledger.dto.TransactionDetailResponse;
 import com.alfagift.finledger.dto.TransactionSummaryResponse;
 import com.alfagift.finledger.infrastructure.AccountInactiveException;
+import com.alfagift.finledger.infrastructure.IdempotencyRejectedException;
 import com.alfagift.finledger.infrastructure.Idempotent;
 import com.alfagift.finledger.infrastructure.InsufficientBalanceException;
 import com.alfagift.finledger.infrastructure.ReservedIdempotencyKeys;
@@ -105,6 +106,14 @@ public class LedgerServiceImpl implements LedgerService {
         accountsToLock.addAll(merchantAccounts.values());
         lockAccountsForUpdate(accountsToLock.toArray(new Account[0]));
 
+        // Redis bisa kehilangan respons yang tersimpan; jurnal tidak. Dicek setelah akun terkunci
+        // dan sebelum saldo divalidasi, supaya pembayaran yang sudah masuk tidak dijawab gagal.
+        Optional<JournalTransaction> paid =
+                journalTransactionRepository.findByIdempotencyKey(request.getIdempotencyKey());
+        if (paid.isPresent()) {
+            return replayPayment(paid.get(), request, tenderByCurrency, customerAccounts, merchantAccounts);
+        }
+
         // 4. Validasi status + saldo per mata uang sebelum menulis apa pun.
         for (Map.Entry<Currency, BigDecimal> entry : tenderByCurrency.entrySet()) {
             Account customer = customerAccounts.get(entry.getKey());
@@ -185,8 +194,13 @@ public class LedgerServiceImpl implements LedgerService {
                     "POINTS_AWARDED", event);
         }
 
-        Currency primaryCurrency = resolvePrimaryCurrency(request, tenderByCurrency);
+        return paymentResponse(journal, request, tenderByCurrency, balances, LocalDateTime.now());
+    }
 
+    private CheckoutResponse paymentResponse(JournalTransaction journal, CheckoutRequest request,
+                                             Map<Currency, BigDecimal> tenderByCurrency,
+                                             Map<Currency, BigDecimal> balances, LocalDateTime processedAt) {
+        Currency primaryCurrency = resolvePrimaryCurrency(request, tenderByCurrency);
         return CheckoutResponse.builder()
                 .transactionId(journal.getId())
                 .ownerId(request.getOwnerId())
@@ -195,10 +209,40 @@ public class LedgerServiceImpl implements LedgerService {
                 .totalAmount(request.getTotalAmount())
                 .balanceRemaining(balances.get(primaryCurrency))
                 .balances(balances)
-                .pointsEarned(pointsEarned)
-                .processedAt(LocalDateTime.now())
+                .pointsEarned(pointsFor(tenderByCurrency.getOrDefault(Currency.IDR, BigDecimal.ZERO)))
+                .processedAt(processedAt)
                 .status("SUCCESS")
                 .build();
+    }
+
+    /**
+     * Menjawab ulang pembayaran yang sudah tercatat. Kunci yang sama untuk pembayaran lain ditolak.
+     */
+    private CheckoutResponse replayPayment(JournalTransaction paid, CheckoutRequest request,
+                                           Map<Currency, BigDecimal> tenderByCurrency,
+                                           Map<Currency, Account> customerAccounts,
+                                           Map<Currency, Account> merchantAccounts) {
+        List<LedgerEntry> entries = ledgerEntryRepository.findByJournalTransactionId(paid.getId());
+        boolean samePayment = paid.getReferenceType() == ReferenceType.PAYMENT
+                && entries.size() == tenderByCurrency.size() * 2
+                && tenderByCurrency.entrySet().stream().allMatch(tender ->
+                        hasEntry(entries, EntryType.DEBIT, customerAccounts.get(tender.getKey()), tender.getValue())
+                                && hasEntry(entries, EntryType.CREDIT,
+                                        merchantAccounts.get(tender.getKey()), tender.getValue()));
+        if (!samePayment) {
+            throw new IdempotencyRejectedException("Kunci idempotency " + request.getIdempotencyKey()
+                    + " sudah digunakan untuk permintaan lain");
+        }
+
+        Map<Currency, BigDecimal> balances = new LinkedHashMap<>();
+        customerAccounts.forEach((currency, account) -> balances.put(currency, account.getBalance()));
+        return paymentResponse(paid, request, tenderByCurrency, balances, paid.getCreatedAt());
+    }
+
+    private static boolean hasEntry(List<LedgerEntry> entries, EntryType type, Account account, BigDecimal amount) {
+        return entries.stream().anyMatch(entry -> entry.getEntryType() == type
+                && entry.getAccount().getId().equals(account.getId())
+                && entry.getAmount().compareTo(amount) == 0);
     }
 
     private static BigDecimal pointsFor(BigDecimal idrAmount) {
