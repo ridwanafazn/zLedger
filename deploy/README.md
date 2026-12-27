@@ -68,7 +68,7 @@ docker compose ps
 docker compose logs -f app      # tunggu baris "Started FinLedgerEngineApplication"
 ```
 
-Pertama kali, build memakan beberapa menit. Flyway membuat skema (V1 sampai V10) dan menyemai tiga akun
+Pertama kali, build memakan beberapa menit. Flyway membuat skema (V1 sampai V11) dan menyemai tiga akun
 (`admin`, `merchant`, `customer`) memakai password dari `.env`.
 
 ## 5. Isi akun demo
@@ -82,7 +82,8 @@ Jalankan dari komputer mana pun yang punya `bash` dan `curl`:
 ADMIN_PASSWORD='<password admin dari .env>' ./seed-demo.sh https://<DOMAIN>
 ```
 
-Skrip ini aman diulang: akun yang sudah ada dilewati.
+Skrip ini juga membuat tiga voucher contoh (`KOPI-SUSU`, `TAS-KAIN`, `TELUR-10`) yang berlaku sampai akhir tahun
+berikutnya. Aman diulang: yang sudah ada dilewati, dan voucher yang dihentikan admin tidak diaktifkan lagi.
 
 ## 6. Arahkan frontend
 

@@ -268,6 +268,11 @@ class SettlementIntegrationTest {
         assertThat(accountRepository.findAccountByOwnerIdAndCurrencyCustom(merchantId, Currency.IDR)
                 .orElseThrow().getBalance()).isZero();
         assertThat(ledgerService.getTransaction(refunded).getReversedById()).isNotNull();
+        String customerId = ledgerService.getTransaction(refunded).getOwnerId();
+        assertThat(customerId).isNotEqualTo(merchantId);
+        assertThat(ledgerService.getTransaction(ledgerService.getTransaction(refunded).getReversedById())
+                .getOwnerId()).isEqualTo(customerId);
+        assertThat(ledgerService.getTransaction(paid.getPayoutTransactionId()).getOwnerId()).isEqualTo(merchantId);
         assertThat(reconciliationService.run("it-test", "refund terlambat").getStatus())
                 .isEqualTo(ReconciliationStatus.BALANCED);
     }

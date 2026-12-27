@@ -13,13 +13,17 @@ All endpoints are prefixed with `/api/v1`.
 - `POST /ledger/redeem`: Legacy points redemption (ADMIN, query params). It does not check the voucher or
   its quota; customers use `POST /vouchers/{id}/redeem` instead.
 - `GET /ledger/transactions`: Paginated journal list (filters: `referenceType`, `accountId`, `from`, `to`,
-  and `ownerId` for ADMIN). Each item has `payerId` (owner of the debited account) and `reversedById`
-  (the refund journal, `null` while the transaction stands).
-- `GET /ledger/transactions/{transactionId}`: Transaction detail with debit/credit entries and `reversedById`.
+  and `ownerId` for ADMIN). Each item has `ownerId` (whose wallet it is about: the customer, or
+  the store for a payout), `payerId` (owner of the debited account) and `reversedById` (the refund journal,
+  `null` while the transaction stands).
+- `GET /ledger/transactions/{transactionId}`: Transaction detail with debit/credit entries, `ownerId` and `reversedById`.
 - `POST /ledger/transactions/{transactionId}/reverse`: Reversal/refund via compensating journal (ADMIN).
   Refunding a payment also revokes its points (`pointsRevoked`).
 - `GET /ledger/accounts/{accountId}/mutations`: Per-account audit history (paginated).
 - `POST /vouchers`, `GET /vouchers`, `GET /vouchers/{id}`, `PATCH /vouchers/{id}/status`, `POST /vouchers/{id}/redeem`.
+  A new voucher is a `DRAFT` until an admin sets it `ACTIVE`. The status stays `ACTIVE` after the period or the
+  quota runs out; use `activeOnly=true` for the ones that can be redeemed now. Redeeming only takes the points:
+  a voucher cannot be used as a tender or discount at checkout.
 - `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/change-password`, `GET /auth/me`.
 - `POST /users`, `GET /users`, `GET /users/{id}`, `PATCH /users/{id}/status`,
   `POST /users/{id}/password-reset` (ADMIN).

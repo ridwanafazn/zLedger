@@ -130,7 +130,9 @@ public class VoucherServiceImpl implements VoucherService {
     @Override
     @Transactional
     public VoucherResponse updateStatus(UUID voucherId, VoucherStatus status) {
-        Voucher voucher = findVoucher(voucherId);
+        // Kunci baris agar tidak bentrok versi dengan penukaran yang sedang berjalan.
+        Voucher voucher = voucherRepository.findByIdForUpdate(voucherId)
+                .orElseThrow(() -> new EntityNotFoundException("Voucher tidak ditemukan: " + voucherId));
         voucher.setStatus(status);
         return toResponse(voucherRepository.save(voucher));
     }

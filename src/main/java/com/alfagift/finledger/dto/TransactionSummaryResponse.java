@@ -25,6 +25,8 @@ public class TransactionSummaryResponse {
     private LocalDateTime createdAt;
     private int entryCount;
     private BigDecimal totalAmount;
+    /** Pemilik dompet yang bertransaksi (untuk SETTLEMENT: tokonya), bukan akun sistem. */
+    private String ownerId;
     /** Pemilik akun yang didebit; untuk PAYMENT ini pelanggannya. */
     private String payerId;
     /** Jurnal REFUND yang membalik transaksi ini; null bila belum pernah dibalik. */

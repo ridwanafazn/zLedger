@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Membuat akun demo untuk database yang baru (kosong): dompet pelanggan dan akun merchant.
-# Aman dijalankan berulang: akun yang sudah ada dilewati.
+# Mengisi database yang baru (kosong): dompet pelanggan, akun merchant, dan voucher contoh.
+# Aman dijalankan berulang: yang sudah ada dilewati, dan voucher yang dinonaktifkan admin tetap nonaktif.
 #
 # Pemakaian:
 #   ADMIN_PASSWORD='...' ./seed-demo.sh https://api.contoh.my.id
@@ -59,4 +59,32 @@ for user in customer merchant; do
 done
 ensure_account "$MERCHANT_ID" "Merchant zLedger - IDR"    REVENUE IDR    0
 ensure_account "$MERCHANT_ID" "Merchant zLedger - A-Poin" REVENUE A_POIN 0
+
+api() { # method  path  [curl args...]
+  local method="$1" path="$2"; shift 2
+  curl -sS $CURL_OPTS -m 60 -X "$method" "$BASE$path" -H "Authorization: Bearer $TOKEN" \
+    -H 'Content-Type: application/json' "$@"
+}
+
+ensure_voucher() { # code  name  points  quota  description
+  local code="$1" name="$2" points="$3" quota="$4" description="$5" body id
+  local year; year=$(date -u +%Y)
+  body=$(api POST /vouchers -d "{\"code\":\"$code\",\"name\":\"$name\",\"description\":\"$description\",\"pointsCost\":$points,\"totalQuota\":$quota,\"startsAt\":\"$(date -u +%Y-%m-%d)T00:00:00\",\"endsAt\":\"$((year + 1))-12-31T23:59:59\"}")
+  case "$body" in
+    *"sudah ada"*)
+      # Masih DRAFT berarti skrip sebelumnya terputus sebelum mengaktifkannya.
+      body=$(api GET "/vouchers?status=DRAFT&size=100" | sed 's/{"id"/\n{"id"/g' | grep "\"code\":\"$code\"" || true)
+      if [ -z "$body" ]; then echo "lewati : voucher $code (sudah ada)"; return; fi ;;
+    *"\"code\":\"$code\""*) ;;
+    *) echo "Voucher $code gagal dibuat: $body" >&2; exit 1 ;;
+  esac
+  id=$(printf '%s' "$body" | sed -nE 's/.*"id":"([0-9a-f-]{36})".*/\1/p' | head -1)
+  api PATCH "/vouchers/$id/status" -f -o /dev/null -d '{"status":"ACTIVE"}'
+  echo "dibuat : voucher $code ($points poin, kuota $quota)"
+}
+
+# Hadiah barang, bukan potongan harga: voucher belum bisa dipakai saat checkout.
+ensure_voucher KOPI-SUSU  "Kopi susu dingin"   500  100 "Satu gelas di kedai kopi toko. Tunjukkan kodenya di kasir."
+ensure_voucher TAS-KAIN   "Tas belanja kain"   1500 50  "Satu tas kain, muat belanjaan mingguan. Tunjukkan kodenya di kasir."
+ensure_voucher TELUR-10   "Telur ayam 10 butir" 2500 25 "Satu kemasan isi 10. Tunjukkan kodenya di kasir."
 echo "Selesai."

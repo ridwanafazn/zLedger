@@ -130,6 +130,7 @@
 | 2026-12-27 | Fase R: fee settlement dicatat sebagai pendapatan (`system-fee`) dalam jurnal payout yang sama, sehingga saldo merchant habis setelah dibayar; smoke 17/17 lulus |
 | 2026-12-27 | Fase S: kiosk punya layar `/pengembalian` dan `/pengguna`; daftar transaksi memuat `payerId` dan `reversedById` serta filter `ownerId` untuk admin; user buatan admin mendapat dompet dan tidak bisa mengambil alih dompet yang sudah ada; payout yang tertahan karena refund bisa diselesaikan dengan hitung ulang (ada test-nya) |
 | 2026-12-27 | Fase T: reset password oleh admin dan ganti password oleh pemilik akun (V11 `must_change_password`), dengan layarnya di kiosk; revokasi memakai waktu terbit token, sehingga token lama tidak hidup lagi saat akun diaktifkan kembali |
+| 2026-12-27 | Fase U: layar voucher untuk admin (`/voucher`) dan tiga voucher contoh dari `seed-demo.sh`; ringkasan dan detail transaksi memuat `ownerId`, sehingga Riwayat admin menyebut pemilik dompetnya; ubah status voucher mengunci barisnya supaya tidak bentrok dengan penukaran yang sedang berjalan |
 
 ## Catatan CI
 
@@ -140,7 +141,7 @@
   (`SPRING_PROFILES_ACTIVE=dev` dipakai CI), sehingga `/actuator/prometheus` → 500.
   Diperbaiki di `e26fc9c` dan dijaga oleh regression test.
 - `ci.yml` (setiap push): unit + integration + SpotBugs + JaCoCo. Target < 5 menit.
-- Uji lokal terakhir: **216 unit + 38 integration**, cakupan instruksi 85%, baris 87%, cabang 66%.
+- Uji lokal terakhir: **217 unit + 38 integration**, cakupan instruksi 85%, baris 87%, cabang 66%.
   Integration test presigned upload memakai container `adobe/s3mock:3.5.2`, sehingga
   jalur S3 nyata ikut diuji di CI.
 - `security-scan.yml` (mingguan/manual/perubahan `pom.xml`): OWASP Dependency-Check.

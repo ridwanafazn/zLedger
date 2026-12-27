@@ -672,6 +672,7 @@ class LedgerServiceImplTest {
         assertThat(page.getContent().get(0).getTotalAmount()).isEqualByComparingTo("50000.00");
         assertThat(page.getContent().get(0).getReferenceType()).isEqualTo(ReferenceType.PAYMENT);
         assertThat(page.getContent().get(0).getPayerId()).isEqualTo(customerAccount.getOwnerId());
+        assertThat(page.getContent().get(0).getOwnerId()).isEqualTo(customerAccount.getOwnerId());
         assertThat(page.getContent().get(0).getReversedById()).isEqualTo(refundId);
         assertThat(page.getPage().getTotalElements()).isEqualTo(1);
     }

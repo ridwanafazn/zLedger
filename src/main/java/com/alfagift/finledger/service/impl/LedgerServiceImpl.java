@@ -42,6 +42,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -544,6 +545,7 @@ public class LedgerServiceImpl implements LedgerService {
                 .referenceType(journal.getReferenceType())
                 .description(journal.getDescription())
                 .createdAt(journal.getCreatedAt())
+                .ownerId(walletOwner(entries))
                 .totalDebit(totalDebit)
                 .totalCredit(totalCredit)
                 .balanced(totalDebit.compareTo(totalCredit) == 0)
@@ -698,6 +700,20 @@ public class LedgerServiceImpl implements LedgerService {
                 .collect(Collectors.toMap(JournalTransaction::getReversalOfId, JournalTransaction::getId));
     }
 
+    /** Pelanggan didahulukan; toko (REVENUE) hanya bila tidak ada dompet pelanggan di jurnal ini. */
+    private static String walletOwner(Collection<LedgerEntry> entries) {
+        List<Account> accounts = entries.stream()
+                .map(LedgerEntry::getAccount)
+                .filter(account -> !account.getOwnerId().startsWith("system"))
+                .toList();
+        return accounts.stream()
+                .filter(account -> account.getAccountType() != AccountType.REVENUE)
+                .findFirst()
+                .or(() -> accounts.stream().findFirst())
+                .map(Account::getOwnerId)
+                .orElse(null);
+    }
+
     private TransactionSummaryResponse toSummary(JournalTransaction journal, UUID reversedById) {
         BigDecimal totalAmount = journal.getLedgerEntries().stream()
                 .filter(e -> e.getEntryType() == EntryType.DEBIT)
@@ -712,6 +728,7 @@ public class LedgerServiceImpl implements LedgerService {
                 .createdAt(journal.getCreatedAt())
                 .entryCount(journal.getLedgerEntries().size())
                 .totalAmount(totalAmount)
+                .ownerId(walletOwner(journal.getLedgerEntries()))
                 .payerId(journal.getLedgerEntries().stream()
                         .filter(e -> e.getEntryType() == EntryType.DEBIT)
                         .map(e -> e.getAccount().getOwnerId())

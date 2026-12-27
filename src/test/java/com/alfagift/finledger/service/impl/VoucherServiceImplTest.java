@@ -74,6 +74,18 @@ class VoucherServiceImplTest {
                 .build();
     }
 
+    @Test
+    @DisplayName("updateStatus harus mengunci baris voucher")
+    void updateStatus_shouldLockVoucher() {
+        when(voucherRepository.findByIdForUpdate(VOUCHER_ID)).thenReturn(Optional.of(activeVoucher));
+        when(voucherRepository.save(activeVoucher)).thenReturn(activeVoucher);
+
+        var response = voucherService.updateStatus(VOUCHER_ID, VoucherStatus.INACTIVE);
+
+        assertThat(response.getStatus()).isEqualTo(VoucherStatus.INACTIVE);
+        verify(voucherRepository, never()).findById(any());
+    }
+
     @Nested
     @DisplayName("create")
     class Create {

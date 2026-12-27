@@ -27,6 +27,8 @@ public class TransactionDetailResponse {
     private ReferenceType referenceType;
     private String description;
     private LocalDateTime createdAt;
+    /** Pemilik dompet yang bertransaksi (untuk SETTLEMENT: tokonya), bukan akun sistem. */
+    private String ownerId;
     private BigDecimal totalDebit;
     private BigDecimal totalCredit;
     private boolean balanced;
