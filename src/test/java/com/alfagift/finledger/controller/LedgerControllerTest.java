@@ -467,4 +467,15 @@ class LedgerControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("CONFLICT"));
     }
+
+    @Test
+    @DisplayName("Redeem dengan kunci milik sistem ditolak agar tidak menghalangi jurnal poin")
+    void redeem_reservedKey_shouldBeRejected() throws Exception {
+        mockMvc.perform(post("/api/v1/ledger/redeem")
+                        .header("X-Idempotency-Key", "REWARD-" + UUID.randomUUID())
+                        .param("ownerId", "cust-001")
+                        .param("voucherId", UUID.randomUUID().toString())
+                        .param("points", "1"))
+                .andExpect(status().isBadRequest());
+    }
 }

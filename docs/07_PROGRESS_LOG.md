@@ -91,6 +91,8 @@
 10. Alert masih tampil di Prometheus (`/alerts`); belum ada Alertmanager/Slack routing.
 11. Retensi berjalan harian pada satu instance; bila aplikasi di-scale-out, job perlu
     distributed lock (mis. ShedLock) agar tidak berjalan ganda.
+12. `merchantId` checkout tidak divalidasi: membayar ke username yang belum punya dompet membuat akun
+    REVENUE atas nama itu, dan pemiliknya tidak bisa berbelanja dari akun tersebut.
 
 ## Riwayat Perubahan
 
@@ -122,7 +124,7 @@
   (`SPRING_PROFILES_ACTIVE=dev` dipakai CI), sehingga `/actuator/prometheus` → 500.
   Diperbaiki di `e26fc9c` dan dijaga oleh regression test.
 - `ci.yml` (setiap push): unit + integration + SpotBugs + JaCoCo. Target < 5 menit.
-- Uji lokal terakhir: **204 unit + 25 integration**, JaCoCo gate 50% terpenuhi.
+- Uji lokal terakhir: **205 unit + 25 integration**, JaCoCo gate 50% terpenuhi.
   Integration test presigned upload memakai container `adobe/s3mock:3.5.2`, sehingga
   jalur S3 nyata ikut diuji di CI.
 - `security-scan.yml` (mingguan/manual/perubahan `pom.xml`): OWASP Dependency-Check.

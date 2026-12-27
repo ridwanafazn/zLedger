@@ -19,6 +19,7 @@ import com.alfagift.finledger.dto.TransactionSummaryResponse;
 import com.alfagift.finledger.infrastructure.AccountInactiveException;
 import com.alfagift.finledger.infrastructure.Idempotent;
 import com.alfagift.finledger.infrastructure.InsufficientBalanceException;
+import com.alfagift.finledger.infrastructure.ReservedIdempotencyKeys;
 import com.alfagift.finledger.infrastructure.outbox.OutboxService;
 import com.alfagift.finledger.repository.AccountRepository;
 import com.alfagift.finledger.repository.JournalTransactionRepository;
@@ -70,8 +71,6 @@ public class LedgerServiceImpl implements LedgerService {
     /** Setiap Rp1.000 yang dibayar dengan IDR menghasilkan 1 A_Poin (dibulatkan ke bawah). */
     private static final BigDecimal IDR_PER_POINT = new BigDecimal("1000");
     private static final String REWARD_KEY_PREFIX = "REWARD-";
-    /** Awalan kunci jurnal buatan sistem; klien tidak boleh memakainya. */
-    private static final List<String> RESERVED_KEY_PREFIXES = List.of(REWARD_KEY_PREFIX, "REVERSAL-", "VOUCHER-");
 
     private final AccountRepository accountRepository;
     private final JournalTransactionRepository journalTransactionRepository;
@@ -86,10 +85,7 @@ public class LedgerServiceImpl implements LedgerService {
         log.info("Memproses pembayaran multi-tender untuk ownerId={}, total={} {}",
                 request.getOwnerId(), request.getTotalAmount(), request.getCurrency());
 
-        if (request.getIdempotencyKey() != null
-                && RESERVED_KEY_PREFIXES.stream().anyMatch(request.getIdempotencyKey()::startsWith)) {
-            throw new IllegalArgumentException("idempotencyKey memakai awalan yang dicadangkan sistem");
-        }
+        ReservedIdempotencyKeys.reject(request.getIdempotencyKey());
 
         // 1. Tender adalah sumber kebenaran pembagian saldo, bukan field currency.
         Map<Currency, BigDecimal> tenderByCurrency = groupTendersByCurrency(request);

@@ -9,6 +9,7 @@ import com.alfagift.finledger.dto.ReversalResponse;
 import com.alfagift.finledger.dto.TransactionDetailResponse;
 import com.alfagift.finledger.dto.TransactionSummaryResponse;
 import com.alfagift.finledger.domain.entities.LedgerEntry;
+import com.alfagift.finledger.infrastructure.ReservedIdempotencyKeys;
 import com.alfagift.finledger.infrastructure.security.WalletAccess;
 import com.alfagift.finledger.service.AccountService;
 import com.alfagift.finledger.service.LedgerService;
@@ -123,6 +124,7 @@ public class LedgerController {
             throw new IllegalArgumentException(
                     "idempotencyKey wajib dikirim via header X-Idempotency-Key atau query param");
         }
+        ReservedIdempotencyKeys.reject(effectiveKey);
         CheckoutResponse response = ledgerService.redeemFlashSale(ownerId, voucherId, points, effectiveKey);
         return ResponseEntity.status(HttpStatus.OK).body(response);
     }

@@ -65,7 +65,8 @@ class SettlementIntegrationTest {
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.kafka.bootstrap-servers", () -> "localhost:9092");
+        // Port mati: jangan sampai tes ikut mengambil event dari Kafka development
+        registry.add("spring.kafka.bootstrap-servers", () -> "localhost:1");
     }
 
     @Autowired
