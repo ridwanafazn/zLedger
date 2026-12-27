@@ -39,4 +39,4 @@ You are a Principal Java Engineer. Read the current environment state carefully 
 - [x] Earn points: 1 poin per Rp1.000 IDR lewat jurnal `REWARD`, ditarik saat refund.
 
 ## 🔮 FUTURE SPRINT (Wait for explicit user permission)
-- [ ] Rombak frontend, aksesibilitas, dan performa.
+- [x] Rombak frontend, aksesibilitas, dan performa.
