@@ -343,9 +343,15 @@ class LedgerControllerTest {
         mockMvc.perform(get("/api/v1/ledger/transactions/{id}", id).principal(user("korban", "CUSTOMER")))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/v1/ledger/transactions").principal(user("budi", "CUSTOMER")))
+        mockMvc.perform(get("/api/v1/ledger/transactions").param("ownerId", "korban")
+                        .principal(user("budi", "CUSTOMER")))
                 .andExpect(status().isOk());
         org.mockito.Mockito.verify(ledgerService).listTransactions(0, 20, null, null, null, null, "budi");
+
+        mockMvc.perform(get("/api/v1/ledger/transactions").param("ownerId", " korban ")
+                        .principal(user("admin", "ADMIN")))
+                .andExpect(status().isOk());
+        org.mockito.Mockito.verify(ledgerService).listTransactions(0, 20, null, null, null, null, "korban");
     }
 
     @Test

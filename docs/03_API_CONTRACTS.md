@@ -12,8 +12,10 @@ All endpoints are prefixed with `/api/v1`.
   asynchronously, a few seconds later.
 - `POST /ledger/redeem`: Legacy points redemption (ADMIN, query params). It does not check the voucher or
   its quota; customers use `POST /vouchers/{id}/redeem` instead.
-- `GET /ledger/transactions`: Paginated journal list (filters: `referenceType`, `accountId`, `from`, `to`).
-- `GET /ledger/transactions/{transactionId}`: Transaction detail with debit/credit entries.
+- `GET /ledger/transactions`: Paginated journal list (filters: `referenceType`, `accountId`, `from`, `to`,
+  and `ownerId` for ADMIN). Each item has `payerId` (owner of the debited account) and `reversedById`
+  (the refund journal, `null` while the transaction stands).
+- `GET /ledger/transactions/{transactionId}`: Transaction detail with debit/credit entries and `reversedById`.
 - `POST /ledger/transactions/{transactionId}/reverse`: Reversal/refund via compensating journal (ADMIN).
   Refunding a payment also revokes its points (`pointsRevoked`).
 - `GET /ledger/accounts/{accountId}/mutations`: Per-account audit history (paginated).
@@ -21,10 +23,14 @@ All endpoints are prefixed with `/api/v1`.
 - `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`.
 - `POST /users`, `GET /users`, `GET /users/{id}`, `PATCH /users/{id}/status` (ADMIN).
   Registrasi publik selalu membuat role CUSTOMER beserta dompet IDR dan A_POIN; role lain hanya lewat endpoint admin.
+  User buatan admin juga mendapat dompet, kecuali role ADMIN. Username yang sudah memiliki dompet atau berawalan
+  `system` ditolak `409`, baik saat registrasi maupun lewat endpoint admin.
   Menonaktifkan user mencabut refresh token dan access token aktifnya.
 - Settlement (ADMIN): `GET /settlements/preview`, `POST /settlements`,
   `GET /settlements`, `GET /settlements/{id}`, `POST /settlements/{id}/pay`,
   `POST /settlements/{id}/cancel`. `periodEnd` harus sudah lewat minimal 60 detik, selain itu `400`.
+  Refund setelah `periodEnd` membuat `pay` menjawab `400` `BALANCE_INSUFFICIENT`: batalkan batch itu, lalu buat
+  batch baru yang periodenya mencakup refund tersebut.
 - Rekonsiliasi (ADMIN): `POST /reconciliation/runs`, `GET /reconciliation/runs`,
   `GET /reconciliation/runs/{id}`.
 - Bukti bayar: `POST /payment-proofs` (multipart, CUSTOMER/MERCHANT/ADMIN),

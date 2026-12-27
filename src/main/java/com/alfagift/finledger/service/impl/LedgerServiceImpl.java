@@ -481,8 +481,10 @@ public class LedgerServiceImpl implements LedgerService {
 
         Page<JournalTransaction> transactions = journalTransactionRepository.findAll(specification, pageable);
 
+        Map<UUID, UUID> reversals = findReversals(
+                transactions.getContent().stream().map(JournalTransaction::getId).toList());
         List<TransactionSummaryResponse> content = transactions.getContent().stream()
-                .map(this::toSummary)
+                .map(journal -> toSummary(journal, reversals.get(journal.getId())))
                 .toList();
 
         PageResponse.PageMetadata metadata = PageResponse.PageMetadata.builder()
@@ -545,6 +547,7 @@ public class LedgerServiceImpl implements LedgerService {
                 .totalDebit(totalDebit)
                 .totalCredit(totalCredit)
                 .balanced(totalDebit.compareTo(totalCredit) == 0)
+                .reversedById(findReversals(List.of(transactionId)).get(transactionId))
                 .entries(entryDtos)
                 .build();
     }
@@ -686,7 +689,16 @@ public class LedgerServiceImpl implements LedgerService {
         };
     }
 
-    private TransactionSummaryResponse toSummary(JournalTransaction journal) {
+    /** Id transaksi asal ke id jurnal yang membaliknya. */
+    private Map<UUID, UUID> findReversals(List<UUID> transactionIds) {
+        if (transactionIds.isEmpty()) {
+            return Map.of();
+        }
+        return journalTransactionRepository.findByReversalOfIdIn(transactionIds).stream()
+                .collect(Collectors.toMap(JournalTransaction::getReversalOfId, JournalTransaction::getId));
+    }
+
+    private TransactionSummaryResponse toSummary(JournalTransaction journal, UUID reversedById) {
         BigDecimal totalAmount = journal.getLedgerEntries().stream()
                 .filter(e -> e.getEntryType() == EntryType.DEBIT)
                 .map(LedgerEntry::getAmount)
@@ -700,6 +712,11 @@ public class LedgerServiceImpl implements LedgerService {
                 .createdAt(journal.getCreatedAt())
                 .entryCount(journal.getLedgerEntries().size())
                 .totalAmount(totalAmount)
+                .payerId(journal.getLedgerEntries().stream()
+                        .filter(e -> e.getEntryType() == EntryType.DEBIT)
+                        .map(e -> e.getAccount().getOwnerId())
+                        .findFirst().orElse(null))
+                .reversedById(reversedById)
                 .build();
     }
 

@@ -33,6 +33,7 @@ import java.util.UUID;
 @Builder
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 @ToString(exclude = {"ledgerEntries"})
+@org.hibernate.annotations.BatchSize(size = 50)
 public class Account {
 
     @Id

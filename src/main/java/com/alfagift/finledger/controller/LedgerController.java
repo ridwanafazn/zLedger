@@ -189,9 +189,14 @@ public class LedgerController {
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
             java.time.LocalDate to,
 
+            @Parameter(description = "Filter pemilik dompet; hanya berlaku untuk ADMIN")
+            @RequestParam(required = false) String ownerId,
+
             @Parameter(hidden = true) Authentication authentication) {
 
-        String ownerScope = WalletAccess.isAdmin(authentication) ? null : authentication.getName();
+        String ownerScope = WalletAccess.isAdmin(authentication)
+                ? (ownerId == null || ownerId.isBlank() ? null : ownerId.trim())
+                : authentication.getName();
         return ResponseEntity.ok(ledgerService.listTransactions(
                 page, size, referenceType, accountId, from, to, ownerScope));
     }

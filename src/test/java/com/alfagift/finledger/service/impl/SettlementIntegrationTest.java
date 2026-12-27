@@ -16,6 +16,7 @@ import com.alfagift.finledger.dto.ReconciliationRunResponse;
 import com.alfagift.finledger.dto.SettlementCreateRequest;
 import com.alfagift.finledger.dto.SettlementPreviewResponse;
 import com.alfagift.finledger.dto.SettlementResponse;
+import com.alfagift.finledger.infrastructure.InsufficientBalanceException;
 import com.alfagift.finledger.infrastructure.ResourceConflictException;
 import com.alfagift.finledger.repository.AccountRepository;
 import com.alfagift.finledger.repository.JournalTransactionRepository;
@@ -243,6 +244,32 @@ class SettlementIntegrationTest {
         assertThat(second.getStatus()).isEqualTo(SettlementStatus.PENDING);
         assertThat(second.getId()).isNotEqualTo(first.getId());
         assertThat(second.getNetAmount()).isEqualByComparingTo("19800");
+    }
+
+    @Test
+    @DisplayName("Refund setelah periode ditutup: batch lama ditolak, hitung ulang bisa langsung dibayar")
+    void lateRefundIsSettledByRecalculating() {
+        checkout("100000.00", "it-late-" + suffix + "-a");
+        UUID refunded = checkout("50000.00", "it-late-" + suffix + "-b");
+        closePeriod();
+        SettlementResponse stale = settlementService.create(settlementRequest(), "it-late-1-" + suffix);
+        ledgerService.reverseTransaction(refunded, "Barang rusak");
+        closePeriod();
+
+        assertThatThrownBy(() -> settlementService.pay(stale.getId(), "it-late-pay-1-" + suffix))
+                .isInstanceOf(InsufficientBalanceException.class);
+
+        settlementService.cancel(stale.getId(), "Ada refund");
+        SettlementResponse fresh = settlementService.create(settlementRequest(), "it-late-2-" + suffix);
+        assertThat(fresh.getRefundAmount()).isEqualByComparingTo("50000");
+        SettlementResponse paid = settlementService.pay(fresh.getId(), "it-late-pay-2-" + suffix);
+
+        assertThat(paid.getNetAmount()).isEqualByComparingTo("99000");
+        assertThat(accountRepository.findAccountByOwnerIdAndCurrencyCustom(merchantId, Currency.IDR)
+                .orElseThrow().getBalance()).isZero();
+        assertThat(ledgerService.getTransaction(refunded).getReversedById()).isNotNull();
+        assertThat(reconciliationService.run("it-test", "refund terlambat").getStatus())
+                .isEqualTo(ReconciliationStatus.BALANCED);
     }
 
     @Test

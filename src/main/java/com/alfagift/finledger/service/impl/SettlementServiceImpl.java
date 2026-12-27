@@ -280,7 +280,8 @@ public class SettlementServiceImpl implements SettlementService {
 
         if (merchantAccount.getBalance().compareTo(total) < 0) {
             throw new InsufficientBalanceException(String.format(
-                    "Saldo merchant %s tidak cukup untuk payout settlement %s. Tersedia: %s, dibutuhkan: %s",
+                    "Saldo merchant %s tidak cukup untuk payout settlement %s. Tersedia: %s, dibutuhkan: %s. "
+                            + "Bila ada refund setelah periode batch, batalkan batch lalu hitung ulang sampai setelah refund itu",
                     settlement.getMerchantId(), settlementId, merchantAccount.getBalance(), total));
         }
 

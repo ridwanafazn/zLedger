@@ -660,12 +660,19 @@ class LedgerServiceImplTest {
                 .thenReturn(new org.springframework.data.domain.PageImpl<>(
                         List.of(journal), org.springframework.data.domain.PageRequest.of(0, 20), 1));
 
+        UUID refundId = UUID.randomUUID();
+        when(journalTransactionRepository.findByReversalOfIdIn(List.of(journal.getId())))
+                .thenReturn(List.of(JournalTransaction.builder()
+                        .id(refundId).reversalOfId(journal.getId()).build()));
+
         var page = ledgerService.listTransactions(0, 20, null, null, null, null, null);
 
         assertThat(page.getContent()).hasSize(1);
         assertThat(page.getContent().get(0).getEntryCount()).isEqualTo(2);
         assertThat(page.getContent().get(0).getTotalAmount()).isEqualByComparingTo("50000.00");
         assertThat(page.getContent().get(0).getReferenceType()).isEqualTo(ReferenceType.PAYMENT);
+        assertThat(page.getContent().get(0).getPayerId()).isEqualTo(customerAccount.getOwnerId());
+        assertThat(page.getContent().get(0).getReversedById()).isEqualTo(refundId);
         assertThat(page.getPage().getTotalElements()).isEqualTo(1);
     }
 

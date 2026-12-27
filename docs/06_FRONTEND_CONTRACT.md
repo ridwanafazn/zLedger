@@ -34,7 +34,7 @@ Aturan untuk frontend:
 | Profil | `GET /auth/me` |
 | Dashboard saldo | `GET /accounts/{id}/balance`, `GET /accounts?ownerId=` |
 | Riwayat mutasi (infinite scroll) | `GET /accounts/{id}/mutations?page=&size=` |
-| Daftar transaksi + filter tanggal/jenis | `GET /transactions?referenceType=&accountId=&from=&to=&page=&size=` |
+| Daftar transaksi + filter tanggal/jenis | `GET /transactions?referenceType=&accountId=&ownerId=&from=&to=&page=&size=` |
 | Detail transaksi | `GET /transactions/{id}` |
 | Checkout multi-tender | `POST /ledger/checkout` |
 | Redeem voucher | `POST /vouchers/{voucherId}/redeem` |
@@ -110,4 +110,4 @@ Tanda centang berarti API-nya siap dipakai, bukan berarti layarnya sudah ada di 
 - [ ] Upload bukti bayar (API siap, belum ada layarnya)
 - [x] Refresh token otomatis di kiosk
 - [x] Layar registrasi (`/daftar`) dan settlement admin (`/settlement`)
-- [ ] Layar manajemen user dan reversal (API siap)
+- [x] Layar pengembalian (`/pengembalian`) dan pengguna (`/pengguna`) untuk admin

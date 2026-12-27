@@ -30,6 +30,8 @@ public class TransactionDetailResponse {
     private BigDecimal totalDebit;
     private BigDecimal totalCredit;
     private boolean balanced;
+    /** Jurnal REFUND yang membalik transaksi ini; null bila belum pernah dibalik. */
+    private UUID reversedById;
     private List<Entry> entries;
 
     @Data

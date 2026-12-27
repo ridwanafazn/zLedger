@@ -55,16 +55,10 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional
     public UserResponse register(RegisterRequest request) {
-        // Username = pemilik dompet. Tanpa cek ini, siapa pun bisa mendaftar sebagai
-        // pemilik dompet yang sudah ada (mis. merchant) atau akun sistem.
-        String username = normalizeUsername(request.getUsername());
-        if (username.startsWith("system") || accountRepository.existsByOwnerId(username)) {
-            throw new DuplicateUserException("Username '" + username + "' sudah dipakai");
-        }
         UserResponse user = createInternal(request.getUsername(), request.getPassword(), request.getEmail(),
                 request.getFullName(), Set.of(UserRole.CUSTOMER));
         // Satu transaksi dengan user-nya: tidak ada akun tanpa dompet bila salah satunya gagal.
-        openMissingWallets(username);
+        openMissingWallets(user.getUsername());
         return user;
     }
 
@@ -94,8 +88,12 @@ public class UserServiceImpl implements UserService {
     @Idempotent
     @Transactional
     public UserResponse create(UserCreateRequest request, String idempotencyKey) {
-        return createInternal(request.getUsername(), request.getPassword(), request.getEmail(),
+        UserResponse user = createInternal(request.getUsername(), request.getPassword(), request.getEmail(),
                 request.getFullName(), request.getRoles());
+        if (!request.getRoles().contains(UserRole.ADMIN)) {
+            openMissingWallets(user.getUsername());
+        }
+        return user;
     }
 
     @Override
@@ -193,7 +191,10 @@ public class UserServiceImpl implements UserService {
         String username = normalizeUsername(rawUsername);
         String email = normalizeEmail(rawEmail);
 
-        if (appUserRepository.existsByUsername(username)) {
+        // Username = pemilik dompet. Tanpa cek ini, user baru bisa menjadi pemilik dompet
+        // yang sudah ada (mis. merchant) atau akun sistem.
+        if (username.startsWith("system") || accountRepository.existsByOwnerId(username)
+                || appUserRepository.existsByUsername(username)) {
             throw new DuplicateUserException("Username '" + username + "' sudah dipakai");
         }
         if (email != null && appUserRepository.existsByEmail(email)) {

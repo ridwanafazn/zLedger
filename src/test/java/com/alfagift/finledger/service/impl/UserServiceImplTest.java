@@ -204,6 +204,29 @@ class UserServiceImplTest {
             var response = userService.create(request, "idem-1");
 
             assertThat(response.getRoles()).containsExactly("CUSTOMER", "MERCHANT");
+            verify(accountRepository, times(2)).save(any(Account.class));
+        }
+
+        @Test
+        @DisplayName("Admin baru tidak mendapat dompet")
+        void adminGetsNoWallet() {
+            userService.create(UserCreateRequest.builder()
+                    .username("admin.dua").password("rahasia123").roles(Set.of(UserRole.ADMIN)).build(), "idem-2");
+
+            verify(accountRepository, never()).save(any(Account.class));
+        }
+
+        @Test
+        @DisplayName("Admin tidak bisa membuat user yang mengambil alih dompet toko atau akun sistem")
+        void shouldRejectUsernameOwningWallet() {
+            when(accountRepository.existsByOwnerId("merch-001")).thenReturn(true);
+
+            for (String username : new String[]{"merch-001", "system-fee"}) {
+                assertThatThrownBy(() -> userService.create(UserCreateRequest.builder()
+                        .username(username).password("rahasia123").roles(Set.of(UserRole.CUSTOMER)).build(), "idem-3"))
+                        .isInstanceOf(DuplicateUserException.class);
+            }
+            verify(appUserRepository, never()).save(any(AppUser.class));
         }
     }
 

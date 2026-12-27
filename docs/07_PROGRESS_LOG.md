@@ -80,8 +80,10 @@
 3. SpotBugs report-only (belum fail build).
 4. Belum ada endpoint ganti password/reset password (registrasi & admin create sudah ada).
 5. JWT tidak membawa `jti`; revokasi berbasis username (cukup untuk skala portofolio).
-6. Batch yang dibayar sebelum Fase R tidak punya jurnal fee; fee-nya masih di saldo merchant. Refund setelah
-   periode ditutup dapat menahan payout sampai ada penjualan baru, karena saldo harus cukup untuk net + fee.
+6. Batch yang dibayar sebelum Fase R tidak punya jurnal fee; fee-nya masih di saldo merchant.
+   Refund setelah periode ditutup membuat payout batch itu ditolak; batalkan lalu hitung ulang sampai setelah
+   refund, dan batch baru bisa langsung dibayar. Payout baru perlu menunggu penjualan berikutnya bila refund lebih
+   besar dari penjualan yang belum dibayar, atau bila batch sesudahnya sudah terlanjur dibayar.
 7. Settlement membaca seluruh item jurnal satu periode dalam satu query (belum paginated);
    untuk merchant volume besar sebaiknya ditambah preview berbasis agregasi SQL.
 8. Payout belum memakai jurnal reversal untuk "batalkan payout" (hanya reversal manual admin
@@ -96,6 +98,8 @@
     distributed lock (mis. ShedLock) agar tidak berjalan ganda.
 13. `merchantId` checkout tidak divalidasi: membayar ke username yang belum punya dompet membuat akun
     REVENUE atas nama itu, dan pemiliknya tidak bisa berbelanja dari akun tersebut.
+14. Password akun `admin` demo sengaja publik. Siapa pun yang masuk dengannya bisa mengembalikan uang, menonaktifkan
+    akun demo, atau membuat admin baru. Putuskan batasannya sebelum versi ini ditayangkan.
 
 ## Riwayat Perubahan
 
@@ -122,6 +126,7 @@
 | 2026-12-27 | Fase P: kiosk memakai logo, ikon, dan foto produk asli; bahan portofolio di `docs/portfolio/`; dokumen diselaraskan ulang dan uji konkurensi diulang |
 | 2026-12-27 | Fase Q: registrasi membuat dompet beserta saldo awal demo dalam satu transaksi; settlement menolak periode yang belum lewat 60 detik (pembayaran yang tersimpan setelah batch dibuat dulu bisa terlewat selamanya); kiosk punya logo baru, splash, layar `/daftar` dan `/settlement`. Akun demo `customer` dan `merchant` mendapat dompet saat start, dan `settlement-smoke.ps1` disesuaikan (16/16 lulus) |
 | 2026-12-27 | Fase R: fee settlement dicatat sebagai pendapatan (`system-fee`) dalam jurnal payout yang sama, sehingga saldo merchant habis setelah dibayar; smoke 17/17 lulus |
+| 2026-12-27 | Fase S: kiosk punya layar `/pengembalian` dan `/pengguna`; daftar transaksi memuat `payerId` dan `reversedById` serta filter `ownerId` untuk admin; user buatan admin mendapat dompet dan tidak bisa mengambil alih dompet yang sudah ada; payout yang tertahan karena refund bisa diselesaikan dengan hitung ulang (ada test-nya) |
 
 ## Catatan CI
 
@@ -132,7 +137,7 @@
   (`SPRING_PROFILES_ACTIVE=dev` dipakai CI), sehingga `/actuator/prometheus` → 500.
   Diperbaiki di `e26fc9c` dan dijaga oleh regression test.
 - `ci.yml` (setiap push): unit + integration + SpotBugs + JaCoCo. Target < 5 menit.
-- Uji lokal terakhir: **212 unit + 35 integration**, cakupan instruksi 85%, baris 87%, cabang 65%.
+- Uji lokal terakhir: **214 unit + 36 integration**, cakupan instruksi 85%, baris 87%, cabang 65%.
   Integration test presigned upload memakai container `adobe/s3mock:3.5.2`, sehingga
   jalur S3 nyata ikut diuji di CI.
 - `security-scan.yml` (mingguan/manual/perubahan `pom.xml`): OWASP Dependency-Check.

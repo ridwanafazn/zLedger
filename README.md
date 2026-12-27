@@ -222,7 +222,7 @@ Mekanisme keamanan tambahan:
 | `GET` | `/api/v1/ledger/accounts/{accountId}/balance` | Inquiry saldo | ✅ |
 | `PATCH` | `/api/v1/ledger/accounts/{accountId}/status` | Ubah status (ACTIVE/SUSPENDED/CLOSED) | ✅ |
 | `GET` | `/api/v1/ledger/accounts` | Cari akun (filter + pagination) | ✅ |
-| `GET` | `/api/v1/ledger/transactions` | Daftar transaksi (filter `referenceType`, `accountId`, `from`, `to`) | ✅ |
+| `GET` | `/api/v1/ledger/transactions` | Daftar transaksi (filter `referenceType`, `accountId`, `from`, `to`, dan `ownerId` untuk ADMIN) | ✅ |
 | `GET` | `/api/v1/ledger/transactions/{transactionId}` | Detail transaksi + entri debit/credit | ✅ |
 | `POST` | `/api/v1/ledger/transactions/{transactionId}/reverse` | Reversal via jurnal kompensasi (REFUND) | ✅ |
 | `POST` | `/api/v1/auth/register` | Registrasi user baru (CUSTOMER) beserta dompet IDR dan A_POIN | ✅ |
@@ -230,7 +230,7 @@ Mekanisme keamanan tambahan:
 | `POST` | `/api/v1/auth/refresh` | Rotasi refresh token | ✅ |
 | `POST` | `/api/v1/auth/logout` | Cabut refresh token | ✅ |
 | `GET` | `/api/v1/auth/me` | Profil user dari database | ✅ |
-| `POST` | `/api/v1/users` | Buat user dengan role apa pun (ADMIN) | ✅ |
+| `POST` | `/api/v1/users` | Buat user dengan role apa pun, beserta dompet kecuali ADMIN (ADMIN) | ✅ |
 | `GET` | `/api/v1/users` | Cari user (role/status/teks + pagination, ADMIN) | ✅ |
 | `GET` | `/api/v1/users/{userId}` | Detail user (ADMIN) | ✅ |
 | `PATCH` | `/api/v1/users/{userId}/status` | Aktifkan/nonaktifkan user (ADMIN) | ✅ |
