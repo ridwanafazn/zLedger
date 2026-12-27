@@ -10,6 +10,7 @@ import com.alfagift.finledger.infrastructure.DuplicateUserException;
 import com.alfagift.finledger.infrastructure.Idempotent;
 import com.alfagift.finledger.infrastructure.security.RefreshTokenService;
 import com.alfagift.finledger.infrastructure.security.TokenRevocationService;
+import com.alfagift.finledger.repository.AccountRepository;
 import com.alfagift.finledger.repository.AppUserRepository;
 import com.alfagift.finledger.service.UserService;
 import jakarta.persistence.EntityNotFoundException;
@@ -40,6 +41,7 @@ import java.util.UUID;
 public class UserServiceImpl implements UserService {
 
     private final AppUserRepository appUserRepository;
+    private final AccountRepository accountRepository;
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshTokenService;
     private final TokenRevocationService tokenRevocationService;
@@ -47,6 +49,12 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional
     public UserResponse register(RegisterRequest request) {
+        // Username = pemilik dompet. Tanpa cek ini, siapa pun bisa mendaftar sebagai
+        // pemilik dompet yang sudah ada (mis. merchant) atau akun sistem.
+        String username = normalizeUsername(request.getUsername());
+        if (username.startsWith("system") || accountRepository.existsByOwnerId(username)) {
+            throw new DuplicateUserException("Username '" + username + "' sudah dipakai");
+        }
         return createInternal(request.getUsername(), request.getPassword(), request.getEmail(),
                 request.getFullName(), Set.of(UserRole.CUSTOMER));
     }

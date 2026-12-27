@@ -52,6 +52,11 @@ ensure_account() { # owner  name  type  currency  initialBalance
 
 ensure_account "$OWNER_ID"    "Dompet zLedger - IDR"    LIABILITY IDR    500000
 ensure_account "$OWNER_ID"    "Dompet zLedger - A-Poin" LIABILITY A_POIN 5000
+# Dompet untuk login demo non-admin: pemilik dompet harus sama dengan username.
+for user in customer merchant; do
+  ensure_account "$user" "Dompet $user - IDR"    LIABILITY IDR    500000
+  ensure_account "$user" "Dompet $user - A-Poin" LIABILITY A_POIN 5000
+done
 ensure_account "$MERCHANT_ID" "Merchant zLedger - IDR"    REVENUE IDR    0
 ensure_account "$MERCHANT_ID" "Merchant zLedger - A-Poin" REVENUE A_POIN 0
 echo "Selesai."

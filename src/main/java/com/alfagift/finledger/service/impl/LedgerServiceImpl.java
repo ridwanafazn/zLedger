@@ -233,6 +233,11 @@ public class LedgerServiceImpl implements LedgerService {
     @Idempotent
     @Timed(value = "ledger.redeem", description = "Latency redeem flash sale")
     public CheckoutResponse redeemFlashSale(String ownerId, UUID voucherId, Integer points, String idempotencyKey) {
+        // Poin negatif akan menambah saldo pelanggan; nol tidak bermakna.
+        if (points == null || points <= 0) {
+            throw new IllegalArgumentException("Jumlah poin harus lebih besar dari nol");
+        }
+
         log.info("Flash sale redemption: ownerId={}, voucherId={}, points={}", ownerId, voucherId, points);
 
         Account customerAccount = getOrCreateCustomerAccount(ownerId, Currency.A_POIN);
@@ -338,14 +343,14 @@ public class LedgerServiceImpl implements LedgerService {
     @Transactional(readOnly = true)
     public PageResponse<TransactionSummaryResponse> listTransactions(
             int page, int size, String referenceType, UUID accountId,
-            java.time.LocalDate from, java.time.LocalDate to) {
+            java.time.LocalDate from, java.time.LocalDate to, String ownerId) {
 
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), 100);
         Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
 
         Specification<JournalTransaction> specification = buildTransactionSpecification(
-                referenceType, accountId, from, to);
+                referenceType, accountId, from, to, ownerId);
 
         Page<JournalTransaction> transactions = journalTransactionRepository.findAll(specification, pageable);
 
@@ -493,7 +498,8 @@ public class LedgerServiceImpl implements LedgerService {
     }
 
     private Specification<JournalTransaction> buildTransactionSpecification(
-            String referenceType, UUID accountId, java.time.LocalDate from, java.time.LocalDate to) {
+            String referenceType, UUID accountId, java.time.LocalDate from, java.time.LocalDate to,
+            String ownerId) {
 
         ReferenceType type = (referenceType == null || referenceType.isBlank())
                 ? null : parseReferenceType(referenceType);
@@ -517,6 +523,13 @@ public class LedgerServiceImpl implements LedgerService {
                 var entryRoot = subquery.from(LedgerEntry.class);
                 subquery.select(entryRoot.get("journalTransaction").get("id"))
                         .where(cb.equal(entryRoot.get("account").get("id"), accountId));
+                predicates.add(root.get("id").in(subquery));
+            }
+            if (ownerId != null && query != null) {
+                var subquery = query.subquery(UUID.class);
+                var entryRoot = subquery.from(LedgerEntry.class);
+                subquery.select(entryRoot.get("journalTransaction").get("id"))
+                        .where(cb.equal(entryRoot.get("account").get("ownerId"), ownerId));
                 predicates.add(root.get("id").in(subquery));
             }
 

@@ -19,6 +19,9 @@ Aturan untuk frontend:
 - Setiap `POST`/`PATCH` mutasi data wajib mengirim `X-Idempotency-Key` (UUIDv4 baru per aksi user).
   Pengecualian: `auth/register`, `auth/login`, `auth/refresh`, `auth/logout`.
 - Registrasi publik tidak bisa memilih role (selalu `CUSTOMER`).
+- Selain `ADMIN`, user hanya bisa memakai dan melihat dompet dengan `ownerId` = username-nya;
+  dompet lain dijawab `403`. Daftar akun dan transaksi otomatis dibatasi ke pemilik.
+- Username yang sudah menjadi `ownerId` sebuah akun, atau berawalan `system`, ditolak saat registrasi (`409`).
 - Bila admin menonaktifkan akun, access token & refresh token langsung tidak berlaku.
 - Teruskan `X-Request-ID` dari response bila melapor bug (membantu tracing log).
 

@@ -21,6 +21,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -71,7 +72,12 @@ class AccountControllerTest {
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(accountController)
                 .setControllerAdvice(new GlobalExceptionHandler())
+                .defaultRequest(get("/").principal(user("admin", "ADMIN")))
                 .build();
+    }
+
+    private static TestingAuthenticationToken user(String username, String role) {
+        return new TestingAuthenticationToken(username, null, "ROLE_" + role);
     }
 
     private AccountResponse sampleResponse() {
@@ -309,6 +315,29 @@ class AccountControllerTest {
 
         verify(accountService).searchAccounts(
                 isNull(), eq("IDR"), eq("LIABILITY"), isNull(), eq(0), eq(20), isNull());
+    }
+
+    @Test
+    @DisplayName("Non-admin hanya boleh melihat akunnya sendiri")
+    void nonAdmin_shouldOnlySeeOwnAccounts() throws Exception {
+        when(accountService.getAccount(ACCOUNT_ID)).thenReturn(sampleResponse());
+        when(accountService.getBalance(ACCOUNT_ID)).thenReturn(
+                BalanceResponse.builder().accountId(ACCOUNT_ID).ownerId("cust-001").build());
+
+        mockMvc.perform(get("/api/v1/ledger/accounts/{id}", ACCOUNT_ID).principal(user("budi", "CUSTOMER")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/ledger/accounts/{id}/balance", ACCOUNT_ID).principal(user("budi", "MERCHANT")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/ledger/accounts/{id}/balance", ACCOUNT_ID).principal(user("cust-001", "CUSTOMER")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/ledger/accounts").param("ownerId", "cust-001").principal(user("budi", "CUSTOMER")))
+                .andExpect(status().isForbidden());
+
+        // Tanpa filter, pencarian otomatis dibatasi ke pemilik yang login
+        mockMvc.perform(get("/api/v1/ledger/accounts").principal(user("budi", "CUSTOMER")))
+                .andExpect(status().isOk());
+        verify(accountService).searchAccounts(
+                eq("budi"), isNull(), isNull(), isNull(), eq(0), eq(20), isNull());
     }
 
     @Test

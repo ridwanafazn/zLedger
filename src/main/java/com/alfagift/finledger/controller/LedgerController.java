@@ -9,6 +9,8 @@ import com.alfagift.finledger.dto.ReversalResponse;
 import com.alfagift.finledger.dto.TransactionDetailResponse;
 import com.alfagift.finledger.dto.TransactionSummaryResponse;
 import com.alfagift.finledger.domain.entities.LedgerEntry;
+import com.alfagift.finledger.infrastructure.security.WalletAccess;
+import com.alfagift.finledger.service.AccountService;
 import com.alfagift.finledger.service.LedgerService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -25,6 +27,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -44,6 +48,7 @@ import java.util.UUID;
 public class LedgerController {
 
     private final LedgerService ledgerService;
+    private final AccountService accountService;
 
     /**
      * Pembayaran multi-tender (campuran IDR Balance + A_Poin).
@@ -79,7 +84,9 @@ public class LedgerController {
     @PostMapping("/checkout")
     public ResponseEntity<CheckoutResponse> checkout(
             @Parameter(hidden = true) @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey,
-            @Valid @RequestBody CheckoutRequest request) {
+            @Valid @RequestBody CheckoutRequest request,
+            @Parameter(hidden = true) Authentication authentication) {
+        WalletAccess.requireOwner(authentication, request.getOwnerId());
         // Header adalah sumber kebenaran idempotency (dipakai AOP); body hanya fallback.
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
             request.setIdempotencyKey(idempotencyKey);
@@ -107,7 +114,9 @@ public class LedgerController {
             @RequestParam @NotNull UUID voucherId,
             @RequestParam @NotNull Integer points,
             @RequestParam(required = false) String idempotencyKey,
-            @Parameter(hidden = true) @RequestHeader(value = "X-Idempotency-Key", required = false) String headerKey) {
+            @Parameter(hidden = true) @RequestHeader(value = "X-Idempotency-Key", required = false) String headerKey,
+            @Parameter(hidden = true) Authentication authentication) {
+        WalletAccess.requireOwner(authentication, ownerId);
         String effectiveKey = (headerKey != null && !headerKey.isBlank()) ? headerKey : idempotencyKey;
         if (effectiveKey == null || effectiveKey.isBlank()) {
             throw new IllegalArgumentException(
@@ -136,7 +145,9 @@ public class LedgerController {
             @Parameter(description = "Halaman (0-based)", example = "0")
             @RequestParam(defaultValue = "0") int page,
             @Parameter(description = "Ukuran halaman (maks 100)", example = "20")
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "20") int size,
+            @Parameter(hidden = true) Authentication authentication) {
+        WalletAccess.requireOwner(authentication, accountService.getAccount(accountId).getOwnerId());
         return ResponseEntity.ok(ledgerService.getAccountMutations(accountId, page, size));
     }
 
@@ -145,7 +156,8 @@ public class LedgerController {
      */
     @Operation(
             summary = "Daftar transaksi jurnal",
-            description = "Ambil daftar transaksi jurnal terbaru dengan pagination dan filter jenis referensi."
+            description = "Ambil daftar transaksi jurnal terbaru dengan pagination dan filter jenis referensi. " +
+                    "ADMIN melihat semua; user lain hanya transaksi yang menyentuh dompetnya."
     )
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Halaman transaksi",
@@ -172,10 +184,13 @@ public class LedgerController {
 
             @Parameter(description = "Tanggal akhir (yyyy-MM-dd, inklusif)")
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
-            java.time.LocalDate to) {
+            java.time.LocalDate to,
 
+            @Parameter(hidden = true) Authentication authentication) {
+
+        String ownerScope = WalletAccess.isAdmin(authentication) ? null : authentication.getName();
         return ResponseEntity.ok(ledgerService.listTransactions(
-                page, size, referenceType, accountId, from, to));
+                page, size, referenceType, accountId, from, to, ownerScope));
     }
 
     /**
@@ -193,9 +208,15 @@ public class LedgerController {
     @GetMapping("/transactions/{transactionId}")
     public ResponseEntity<TransactionDetailResponse> getTransaction(
             @Parameter(description = "ID transaksi", example = "550e8400-e29b-41d4-a716-446655440000")
-            @PathVariable UUID transactionId) {
+            @PathVariable UUID transactionId,
+            @Parameter(hidden = true) Authentication authentication) {
 
-        return ResponseEntity.ok(ledgerService.getTransaction(transactionId));
+        TransactionDetailResponse detail = ledgerService.getTransaction(transactionId);
+        if (!WalletAccess.isAdmin(authentication) && detail.getEntries().stream()
+                .noneMatch(entry -> WalletAccess.canAccess(authentication, entry.getOwnerId()))) {
+            throw new AccessDeniedException("Transaksi ini tidak menyentuh dompet Anda");
+        }
+        return ResponseEntity.ok(detail);
     }
 
     /**

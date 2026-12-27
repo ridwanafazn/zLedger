@@ -73,7 +73,9 @@ Pertama kali, build memakan beberapa menit. Flyway membuat skema (V1 sampai V10)
 
 ## 5. Isi akun demo
 
-Database baru tidak punya dompet `demo-customer` dan akun `merch-001`, jadi kiosk belum bisa checkout.
+Database baru tidak punya dompet demo (`demo-customer`, `customer`, `merchant`) dan akun `merch-001`,
+jadi kiosk belum bisa checkout. User non-admin hanya bisa memakai dompet yang `ownerId`-nya sama dengan
+username-nya, sehingga skrip ini juga perlu dijalankan ulang di database lama.
 Jalankan dari komputer mana pun yang punya `bash` dan `curl`:
 
 ```bash

@@ -48,6 +48,9 @@ class UserServiceImplTest {
     private AppUserRepository appUserRepository;
 
     @Mock
+    private com.alfagift.finledger.repository.AccountRepository accountRepository;
+
+    @Mock
     private PasswordEncoder passwordEncoder;
 
     @Mock
@@ -68,6 +71,19 @@ class UserServiceImplTest {
             org.mockito.Mockito.lenient().when(passwordEncoder.encode(anyString())).thenReturn("$2a$10$hashed");
             org.mockito.Mockito.lenient().when(appUserRepository.save(any(AppUser.class)))
                     .thenAnswer(invocation -> invocation.getArgument(0));
+        }
+
+        @Test
+        @DisplayName("Username yang sudah menjadi pemilik dompet atau akun sistem tidak bisa didaftarkan")
+        void shouldRejectUsernameOwningWallet() {
+            when(accountRepository.existsByOwnerId("merch-001")).thenReturn(true);
+
+            for (String username : new String[]{"Merch-001", "system", "system-settlement"}) {
+                assertThatThrownBy(() -> userService.register(RegisterRequest.builder()
+                        .username(username).password("rahasia123").build()))
+                        .isInstanceOf(DuplicateUserException.class);
+            }
+            verify(appUserRepository, never()).save(any(AppUser.class));
         }
 
         @Test

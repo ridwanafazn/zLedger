@@ -24,6 +24,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -61,6 +62,9 @@ class LedgerControllerTest {
     @Mock
     private LedgerService ledgerService;
 
+    @Mock
+    private com.alfagift.finledger.service.AccountService accountService;
+
     @InjectMocks
     private LedgerController ledgerController;
 
@@ -68,7 +72,12 @@ class LedgerControllerTest {
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(ledgerController)
                 .setControllerAdvice(new GlobalExceptionHandler())
+                .defaultRequest(get("/").principal(user("admin", "ADMIN")))
                 .build();
+    }
+
+    private static TestingAuthenticationToken user(String username, String role) {
+        return new TestingAuthenticationToken(username, null, "ROLE_" + role);
     }
 
     @Test
@@ -191,6 +200,7 @@ class LedgerControllerTest {
                         .amount(new BigDecimal("50000.00"))
                         .build();
 
+        when(accountService.getAccount(accountId)).thenReturn(ownedBy("cust-001"));
         when(ledgerService.getAccountMutations(accountId, 0, 20)).thenReturn(
                 PageResponse.<MutationResponse>builder()
                         .content(List.of(MutationResponse.builder()
@@ -288,6 +298,56 @@ class LedgerControllerTest {
     /* Sprint C: endpoint transaksi                                        */
     /* ------------------------------------------------------------------ */
 
+    private static com.alfagift.finledger.dto.AccountResponse ownedBy(String ownerId) {
+        return com.alfagift.finledger.dto.AccountResponse.builder().ownerId(ownerId).build();
+    }
+
+    @Test
+    @DisplayName("Checkout dan redeem memakai dompet orang lain harus 403 tanpa menyentuh service")
+    void spendingFromForeignWallet_shouldReturn403() throws Exception {
+        mockMvc.perform(post("/api/v1/ledger/checkout").principal(user("budi", "CUSTOMER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"ownerId":"korban","merchantId":"merch-001","totalAmount":1000,"currency":"IDR",
+                                 "idempotencyKey":"k-1","tenders":[{"currency":"IDR","amount":1000}]}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+
+        mockMvc.perform(post("/api/v1/ledger/redeem").principal(user("budi", "MERCHANT"))
+                        .param("ownerId", "korban")
+                        .param("voucherId", UUID.randomUUID().toString())
+                        .param("points", "100")
+                        .param("idempotencyKey", "k-2"))
+                .andExpect(status().isForbidden());
+
+        org.mockito.Mockito.verifyNoInteractions(ledgerService);
+    }
+
+    @Test
+    @DisplayName("Mutasi dan detail transaksi milik orang lain harus 403; daftar dibatasi ke pemilik")
+    void readingForeignLedger_shouldBeScopedToOwner() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(accountService.getAccount(id)).thenReturn(ownedBy("korban"));
+        when(ledgerService.getTransaction(id)).thenReturn(TransactionDetailResponse.builder()
+                .id(id)
+                .entries(List.of(
+                        TransactionDetailResponse.Entry.builder().ownerId("korban").build(),
+                        TransactionDetailResponse.Entry.builder().ownerId("merch-001").build()))
+                .build());
+
+        mockMvc.perform(get("/api/v1/ledger/accounts/{id}/mutations", id).principal(user("budi", "CUSTOMER")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/ledger/transactions/{id}", id).principal(user("budi", "CUSTOMER")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/ledger/transactions/{id}", id).principal(user("korban", "CUSTOMER")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/ledger/transactions").principal(user("budi", "CUSTOMER")))
+                .andExpect(status().isOk());
+        org.mockito.Mockito.verify(ledgerService).listTransactions(0, 20, null, null, null, null, "budi");
+    }
+
     @Test
     @DisplayName("GET /transactions harus mengembalikan halaman transaksi")
     void listTransactions_shouldReturnPage() throws Exception {
@@ -307,7 +367,7 @@ class LedgerControllerTest {
                         .field("createdAt").direction("DESC").build()))
                 .build();
 
-        when(ledgerService.listTransactions(0, 20, null, null, null, null)).thenReturn(page);
+        when(ledgerService.listTransactions(0, 20, null, null, null, null, null)).thenReturn(page);
 
         mockMvc.perform(get("/api/v1/ledger/transactions"))
                 .andExpect(status().isOk())
@@ -327,7 +387,7 @@ class LedgerControllerTest {
                 .sort(List.of())
                 .build();
 
-        when(ledgerService.listTransactions(0, 20, "PAYMENT", null, null, null)).thenReturn(empty);
+        when(ledgerService.listTransactions(0, 20, "PAYMENT", null, null, null, null)).thenReturn(empty);
 
         mockMvc.perform(get("/api/v1/ledger/transactions").param("referenceType", "PAYMENT"))
                 .andExpect(status().isOk());

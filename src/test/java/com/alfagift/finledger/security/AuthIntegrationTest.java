@@ -201,6 +201,72 @@ class AuthIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    @DisplayName("User hanya bisa memakai dan melihat dompetnya sendiri, dan tidak bisa mencetak poin")
+    void walletOwnershipIsEnforced() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String attacker = "budi" + suffix;
+        String victim = "korban" + suffix;
+        String admin = login("admin", "admin123").get("accessToken").asText();
+        String victimAccount = createWallet(admin, victim);
+
+        // Username yang sudah memiliki dompet tidak bisa diklaim lewat registrasi publik
+        register(victim).andExpect(status().isConflict());
+
+        register(attacker).andExpect(status().isCreated());
+        String ownAccount = createWallet(admin, attacker);
+        String token = login(attacker, "rahasia123").get("accessToken").asText();
+
+        redeem(token, victim, 100).andExpect(status().isForbidden());
+        redeem(token, attacker, -5000).andExpect(status().isBadRequest());
+        redeem(token, attacker, 100).andExpect(status().isOk());
+
+        for (String path : new String[]{"", "/balance", "/mutations"}) {
+            mockMvc.perform(get("/api/v1/ledger/accounts/" + victimAccount + path)
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isForbidden());
+        }
+        mockMvc.perform(get("/api/v1/ledger/accounts/" + ownAccount + "/balance")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.balance").value(900.0));
+
+        // Transaksi korban tidak muncul di daftar milik penyerang
+        redeem(admin, victim, 100).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/ledger/transactions").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.totalElements").value(1));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions register(String username) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"%s\",\"password\":\"rahasia123\"}".formatted(username)));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions redeem(
+            String token, String ownerId, int points) throws Exception {
+        return mockMvc.perform(post("/api/v1/ledger/redeem")
+                .header("Authorization", "Bearer " + token)
+                .header("X-Idempotency-Key", UUID.randomUUID().toString())
+                .param("ownerId", ownerId)
+                .param("voucherId", UUID.randomUUID().toString())
+                .param("points", String.valueOf(points)));
+    }
+
+    private String createWallet(String adminToken, String ownerId) throws Exception {
+        return read(mockMvc.perform(post("/api/v1/ledger/accounts")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .header("X-Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"ownerId":"%s","accountName":"Dompet","accountType":"LIABILITY",
+                                 "currency":"A_POIN","initialBalance":1000}
+                                """.formatted(ownerId)))
+                .andExpect(status().isCreated())
+                .andReturn()).get("id").asText();
+    }
+
     private JsonNode login(String username, String password) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

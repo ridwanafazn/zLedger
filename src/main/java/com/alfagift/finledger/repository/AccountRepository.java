@@ -30,6 +30,8 @@ public interface AccountRepository extends JpaRepository<Account, UUID>, JpaSpec
      */
     boolean existsAccountByOwnerIdAndCurrencyCustom(String ownerId, Currency currency);
 
+    boolean existsByOwnerId(String ownerId);
+
     /**
      * Akun yang cached balance-nya tidak sama dengan saldo ekspektasi dari ledger:
      * {@code opening_balance + total CREDIT - total DEBIT}.

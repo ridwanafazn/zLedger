@@ -6,6 +6,7 @@ import com.alfagift.finledger.dto.VoucherRedeemRequest;
 import com.alfagift.finledger.dto.VoucherRedemptionResponse;
 import com.alfagift.finledger.dto.VoucherResponse;
 import com.alfagift.finledger.dto.VoucherStatusRequest;
+import com.alfagift.finledger.infrastructure.security.WalletAccess;
 import com.alfagift.finledger.service.VoucherService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -16,7 +17,6 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -92,12 +92,7 @@ public class VoucherController {
                 ? request.getOwnerId()
                 : authentication.getName();
 
-        boolean admin = authentication.getAuthorities().stream()
-                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
-
-        if (!admin && !ownerId.equals(authentication.getName())) {
-            throw new AccessDeniedException("Hanya ADMIN yang boleh redeem untuk pemilik lain");
-        }
+        WalletAccess.requireOwner(authentication, ownerId);
 
         return ResponseEntity.ok(voucherService.redeem(voucherId, ownerId));
     }

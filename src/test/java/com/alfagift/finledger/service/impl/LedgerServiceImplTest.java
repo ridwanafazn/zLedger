@@ -592,6 +592,18 @@ class LedgerServiceImplTest {
     /* ------------------------------------------------------------------ */
 
     @Test
+    @DisplayName("Redeem dengan poin nol/negatif ditolak sebelum menyentuh saldo")
+    void redeemFlashSale_nonPositivePoints_shouldBeRejected() {
+        for (Integer points : new Integer[]{-1000, 0, null}) {
+            assertThatThrownBy(() -> ledgerService.redeemFlashSale(
+                    "cust-001", UUID.randomUUID(), points, "idem-neg"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("lebih besar dari nol");
+        }
+        org.mockito.Mockito.verifyNoInteractions(accountRepository, journalTransactionRepository);
+    }
+
+    @Test
     @DisplayName("listTransactions harus memetakan ringkasan dan total debit")
     void listTransactions_shouldMapSummary() {
         JournalTransaction journal = JournalTransaction.builder()
@@ -614,7 +626,7 @@ class LedgerServiceImplTest {
                 .thenReturn(new org.springframework.data.domain.PageImpl<>(
                         List.of(journal), org.springframework.data.domain.PageRequest.of(0, 20), 1));
 
-        var page = ledgerService.listTransactions(0, 20, null, null, null, null);
+        var page = ledgerService.listTransactions(0, 20, null, null, null, null, null);
 
         assertThat(page.getContent()).hasSize(1);
         assertThat(page.getContent().get(0).getEntryCount()).isEqualTo(2);
@@ -626,7 +638,7 @@ class LedgerServiceImplTest {
     @Test
     @DisplayName("listTransactions harus menolak referenceType tidak valid")
     void listTransactions_shouldRejectInvalidReferenceType() {
-        assertThatThrownBy(() -> ledgerService.listTransactions(0, 20, "FOO", null, null, null))
+        assertThatThrownBy(() -> ledgerService.listTransactions(0, 20, "FOO", null, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("referenceType");
 

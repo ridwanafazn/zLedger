@@ -67,11 +67,12 @@ public interface LedgerService {
      * @param accountId     filter opsional: transaksi yang menyentuh akun ini
      * @param from          filter opsional tanggal awal (inklusif)
      * @param to            filter opsional tanggal akhir (inklusif)
+     * @param ownerId       batasi ke transaksi yang menyentuh akun pemilik ini; null = semua (ADMIN)
      * @return halaman transaksi
      */
     PageResponse<TransactionSummaryResponse> listTransactions(
             int page, int size, String referenceType, UUID accountId,
-            java.time.LocalDate from, java.time.LocalDate to);
+            java.time.LocalDate from, java.time.LocalDate to, String ownerId);
 
     /**
      * Detail satu transaksi beserta seluruh entri debit/credit.

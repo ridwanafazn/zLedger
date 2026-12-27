@@ -5,6 +5,7 @@ import com.alfagift.finledger.dto.AccountResponse;
 import com.alfagift.finledger.dto.AccountStatusRequest;
 import com.alfagift.finledger.dto.BalanceResponse;
 import com.alfagift.finledger.dto.PageResponse;
+import com.alfagift.finledger.infrastructure.security.WalletAccess;
 import com.alfagift.finledger.service.AccountService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -19,6 +20,7 @@ import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -68,9 +70,11 @@ public class AccountController {
     })
     public ResponseEntity<AccountResponse> getAccount(
             @Parameter(description = "ID akun", example = "550e8400-e29b-41d4-a716-446655440000")
-            @PathVariable UUID accountId) {
+            @PathVariable UUID accountId,
+            @Parameter(hidden = true) Authentication authentication) {
 
         AccountResponse response = accountService.getAccount(accountId);
+        WalletAccess.requireOwner(authentication, response.getOwnerId());
         return ResponseEntity.ok(response);
     }
 
@@ -87,9 +91,11 @@ public class AccountController {
     })
     public ResponseEntity<BalanceResponse> getBalance(
             @Parameter(description = "ID akun", example = "550e8400-e29b-41d4-a716-446655440000")
-            @PathVariable UUID accountId) {
+            @PathVariable UUID accountId,
+            @Parameter(hidden = true) Authentication authentication) {
 
         BalanceResponse response = accountService.getBalance(accountId);
+        WalletAccess.requireOwner(authentication, response.getOwnerId());
         return ResponseEntity.ok(response);
     }
 
@@ -122,6 +128,7 @@ public class AccountController {
     @Operation(
             summary = "Cari akun (paginated)",
             description = "Mencari akun dengan filter dan pagination. " +
+                    "ADMIN melihat semua; user lain hanya akunnya sendiri. " +
                     "Sortable fields: createdAt, updatedAt, balance, accountName, ownerId, currency, status. " +
                     "Default sort: createdAt desc. Max size: 100."
     )
@@ -150,8 +157,16 @@ public class AccountController {
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
 
             @Parameter(description = "Sort field,direction (e.g. createdAt,desc)")
-            @RequestParam(required = false) String sort) {
+            @RequestParam(required = false) String sort,
 
+            @Parameter(hidden = true) Authentication authentication) {
+
+        if (!WalletAccess.isAdmin(authentication)) {
+            if (ownerId == null || ownerId.isBlank()) {
+                ownerId = authentication.getName();
+            }
+            WalletAccess.requireOwner(authentication, ownerId);
+        }
         PageResponse<AccountResponse> response = accountService.searchAccounts(
                 ownerId, currency, accountType, status, page, size, sort);
         return ResponseEntity.ok(response);
