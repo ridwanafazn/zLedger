@@ -108,5 +108,5 @@ Tanda centang berarti API-nya siap dipakai, bukan berarti layarnya sudah ada di 
 - [x] Registrasi & manajemen user penuh
 - [x] Voucher catalog/quota
 - [ ] Upload bukti bayar (API siap, belum ada layarnya)
-- [ ] Refresh token otomatis di kiosk (API siap)
+- [x] Refresh token otomatis di kiosk
 - [ ] Layar registrasi, manajemen user, dan reversal (API siap)

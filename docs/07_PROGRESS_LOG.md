@@ -33,6 +33,8 @@
 | L | Deploy ke satu VPS (Docker Compose + Caddy) | ✅ | `7fb96bc`…`4527986` |
 | M | Kepemilikan dompet + validasi poin | ✅ di branch `fix/wallet-ownership`, belum di-deploy | `3fbb380` |
 | N | Earn points sungguhan (jurnal `REWARD`) | ✅ di branch `feat/earn-points`, belum di-deploy | commit Fase N |
+| O | Rombak kiosk, tagihan ganda, refresh token, test dan CI kiosk | ✅ di branch `feat/quality`, belum di-deploy | `ccd13a1`, `7b88e7a` |
+| P | Identitas visual kiosk (logo, ikon, foto produk) dan bahan portofolio | ✅ di branch `feat/quality`, belum di-deploy | commit Fase P |
 
 ## Keputusan Teknis Penting
 
@@ -115,6 +117,7 @@
 | 2026-12-27 | Fase N: earn points 1 per Rp1.000 IDR (outbox → Kafka → jurnal `REWARD`), penarikan poin saat refund, event `FAILED` dikirim ulang, checkout hanya pelanggan → merchant, `/ledger/redeem` khusus ADMIN |
 | 2026-12-27 | Rombak frontend "Label Rak" selesai. Aplikasi kini selalu berjalan dalam UTC: sebelumnya waktu mengikuti zona mesin, sehingga uji voucher di `/proof` gagal bila backend jalan di luar Docker. Baris lama dari mesin WIB akan tampil 7 jam lebih maju |
 | 2026-12-27 | Tagihan ganda ditutup: checkout dengan key yang sudah tercatat di jurnal menjawab transaksi aslinya walau Redis kosong, dan kunci proses di Redis hanya 120 detik supaya server yang mati tidak menahan percobaan ulang 24 jam. Refresh token diambil dan dihapus sekaligus. Endpoint admin punya test; semua integration test menyalakan Redis sendiri |
+| 2026-12-27 | Fase P: kiosk memakai logo, ikon, dan foto produk asli; bahan portofolio di `docs/portfolio/`; dokumen diselaraskan ulang dan uji konkurensi diulang |
 
 ## Catatan CI
 
@@ -125,7 +128,7 @@
   (`SPRING_PROFILES_ACTIVE=dev` dipakai CI), sehingga `/actuator/prometheus` → 500.
   Diperbaiki di `e26fc9c` dan dijaga oleh regression test.
 - `ci.yml` (setiap push): unit + integration + SpotBugs + JaCoCo. Target < 5 menit.
-- Uji lokal terakhir: **210 unit + 33 integration**, JaCoCo gate 50% terpenuhi.
+- Uji lokal terakhir: **210 unit + 33 integration**, cakupan instruksi 84%, baris 86%, cabang 63%.
   Integration test presigned upload memakai container `adobe/s3mock:3.5.2`, sehingga
   jalur S3 nyata ikut diuji di CI.
 - `security-scan.yml` (mingguan/manual/perubahan `pom.xml`): OWASP Dependency-Check.

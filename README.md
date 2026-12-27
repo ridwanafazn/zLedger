@@ -14,19 +14,19 @@
 
 ---
 
-## Tentang Projek
+## Tentang Proyek
 
 FinLedger Engine adalah backend ledger **double-entry** yang dirancang untuk memenuhi skenario finansial nyata:
 
-1. **Multi-Tender Payment** — Pelanggan membayar item dengan campuran balans IDR dan A_Poin.
+1. **Multi-Tender Payment** — Pelanggan membayar item dengan campuran saldo IDR dan A_Poin.
 2. **Flash Sale Redemption** — Tebasan voucher terbatas dengan A_Poin di bawah tekanan concurrency tinggi.
 3. **Earn Points (Asynchronous)** — Setiap Rp1.000 yang dibayar dengan IDR menghasilkan 1 A_Poin. Checkout menulis event ke outbox, Kafka mengantarnya, dan consumer mengkreditkan poin lewat jurnal `REWARD`. Refund menarik poin itu kembali.
-4. **Ledger Audit** — Sejarah imutabiliti semua pergerakan balans/poin (tidak ada DELETE/UPDATE pada entri ledger).
+4. **Ledger Audit** — Riwayat semua pergerakan saldo dan poin yang tidak pernah diubah (tidak ada DELETE/UPDATE pada entri ledger).
 5. **Merchant Settlement & Reconciliation** — Batch pendapatan merchant (gross − refund − fee), payout sebagai jurnal `SETTLEMENT`, plus rekonsiliasi saldo akun terhadap ledger.
 6. **Payment Proof Storage** — Unggah bukti bayar ke object storage (S3-compatible) dengan validasi magic bytes dan checksum SHA-256.
 7. **Observability** — Metrik Prometheus (`/actuator/prometheus`) + dashboard Grafana yang di-provision otomatis.
 
-Projek ini dibangun sebagai **Modular Monolith** dengan **Clean Architecture**, mematuhi semua prinsip **SOLID**, dan siap untuk dokumentasi API produksi melalui **Springdoc OpenAPI 3 (Swagger UI)**.
+Proyek ini dibangun sebagai **Modular Monolith** dengan **Clean Architecture**, mematuhi semua prinsip **SOLID**, dan siap untuk dokumentasi API produksi melalui **Springdoc OpenAPI 3 (Swagger UI)**.
 
 ---
 
@@ -41,14 +41,14 @@ com.alfagift.finledger
 └── infrastructure  # Kafka config, Redis config, AOP aspects (@Idempotent), Exceptions
 ```
 
-### Aturan Teknikal Ketat (dari PRD/TRD)
+### Aturan Teknis Ketat (dari PRD/TRD)
 
 | # | Aturan | Pelaksanaan |
 |---|--------|-------------|
-| 1 | **Double-Entry** | Jumlah DEBIT = Jumlah CREDIT bagi setiap `JournalTransaction` |
-| 2 | **Idempotency** | `@Idempotent` (AOP + Redis) menolak duplicate `X-Idempotency-Key` |
-| 3 | **Concurrency** | `LockModeType.PESSIMISTIC_WRITE` pada akaun dalam transaksi |
-| 4 | **Immutability** | Tiada DELETE/UPDATE pada `LedgerEntry`; reversal via compensating entry |
+| 1 | **Double-Entry** | Jumlah DEBIT = Jumlah CREDIT untuk setiap `JournalTransaction` |
+| 2 | **Idempotency** | `@Idempotent` (AOP + Redis): kiriman ulang dengan `X-Idempotency-Key` yang sama mendapat respons pertama; checkout juga dicek ke jurnal bila Redis kosong |
+| 3 | **Concurrency** | `LockModeType.PESSIMISTIC_WRITE` pada akun dalam transaksi |
+| 4 | **Immutability** | Tidak ada DELETE/UPDATE pada `LedgerEntry`; reversal via compensating entry |
 
 ---
 
@@ -65,15 +65,15 @@ com.alfagift.finledger
 | API Docs | Springdoc OpenAPI | 2.7.0 |
 | Migrasi DB | Flyway | 10.17.1 |
 | Build | Maven | 3.10+ |
-| Ujian | JUnit 5, Mockito, Testcontainers | 1.21.x |
+| Pengujian | JUnit 5, Mockito, Testcontainers | 1.21.x |
 
 ---
 
-## Memulakan Projek (Local Development)
+## Memulai Proyek (Local Development)
 
 ### Prasyarat
 
-Pastikan berikut dipasang di sistem anda:
+Pastikan berikut terpasang:
 
 ```bash
 java --version      # Java 21 LTS
@@ -93,7 +93,7 @@ cd zLedger
 
 ```bash
 cp .env.example .env
-# Sunting .env jika perlu (default boleh digunakan untuk development)
+# Ubah .env bila perlu (nilai bawaan cukup untuk development)
 ```
 
 ### 3. Jalankan infrastruktur (PostgreSQL, Redis, Kafka, S3Mock, Prometheus, Grafana)
@@ -102,7 +102,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-Semak kesihatan kontena:
+Periksa kesehatan container:
 
 ```bash
 docker compose ps
@@ -132,7 +132,7 @@ Aplikasi akan berjalan di `http://localhost:8080`.
 
 ### 5. Akses dokumentasi API (Swagger UI)
 
-Buka pelayar dan kunjungi:
+Buka di browser:
 
 ```
 http://localhost:8080/swagger-ui.html
@@ -216,7 +216,7 @@ Mekanisme keamanan tambahan:
 |--------|----------|-----------|--------|
 | `POST` | `/api/v1/ledger/checkout` | Pembayaran multi-tender (IDR + A_Poin) | ✅ |
 | `POST` | `/api/v1/ledger/redeem` | Potong A_Poin langsung, tanpa cek voucher (ADMIN) | ✅ |
-| `GET` | `/api/v1/ledger/accounts/{accountId}/mutations` | Sejarah mutasi akaun | ✅ |
+| `GET` | `/api/v1/ledger/accounts/{accountId}/mutations` | Riwayat mutasi akun | ✅ |
 | `POST` | `/api/v1/ledger/accounts` | Buat akun ledger | ✅ |
 | `GET` | `/api/v1/ledger/accounts/{accountId}` | Detail akun | ✅ |
 | `GET` | `/api/v1/ledger/accounts/{accountId}/balance` | Inquiry saldo | ✅ |
@@ -234,7 +234,6 @@ Mekanisme keamanan tambahan:
 | `GET` | `/api/v1/users` | Cari user (role/status/teks + pagination, ADMIN) | ✅ |
 | `GET` | `/api/v1/users/{userId}` | Detail user (ADMIN) | ✅ |
 | `PATCH` | `/api/v1/users/{userId}/status` | Aktifkan/nonaktifkan user (ADMIN) | ✅ |
-| `GET` | `/api/v1/ledger/accounts/{accountId}/mutations` | Mutasi akun (paginated) | ✅ |
 | `POST` | `/api/v1/vouchers` | Buat voucher (ADMIN) | ✅ |
 | `GET` | `/api/v1/vouchers` | Katalog voucher (filter + pagination) | ✅ |
 | `GET` | `/api/v1/vouchers/{voucherId}` | Detail voucher | ✅ |
@@ -259,7 +258,7 @@ Mekanisme keamanan tambahan:
 | `POST` | `/api/v1/payment-proofs/retention/run` | Jalankan retensi manual (ADMIN) | ✅ |
 
 **Kontrak lintas-endpoint:**
-- `POST`/`PATCH` wajib `X-Idempotency-Key`. Retry identik mengembalikan respons sukses yang sama (cached), payload berbeda → `409`.
+- `POST`/`PATCH` wajib `X-Idempotency-Key`. Retry identik mengembalikan respons sukses yang sama (cached). Payload berbeda, atau kiriman pertama masih diproses → `409`.
 - Semua error berformat **RFC 7807** (`application/problem+json`) dengan `type`, `title`, `detail`, `instance`, `errorCode`.
 - Setiap respons menyertakan `X-Request-ID` (dipakai juga di log).
 - Metrik checkout tersedia di `/actuator/metrics/ledger.checkout`.
@@ -277,16 +276,17 @@ Mekanisme keamanan tambahan:
 | [`docs/02_ARCHITECTURE_DB.md`](docs/02_ARCHITECTURE_DB.md) | Arsitektur modular monolith & desain database |
 | [`docs/03_API_CONTRACTS.md`](docs/03_API_CONTRACTS.md) | Kontrak API, idempotency, RFC 7807 |
 | [`docs/04_AGENT_TASKS.md`](docs/04_AGENT_TASKS.md) | Roadmap eksekusi & status sprint |
-| [`docs/05_LOAD_TEST_PROOFS.md`](docs/05_LOAD_TEST_PROOFS.md) | Rencana bukti konkurensi & performa |
+| [`docs/05_LOAD_TEST_PROOFS.md`](docs/05_LOAD_TEST_PROOFS.md) | Bukti konkurensi & performa |
 | [`docs/ADR/`](docs/ADR/) | Architecture Decision Records |
 | [`docs/BLOB_STORAGE_DECISION.md`](docs/BLOB_STORAGE_DECISION.md) | Keputusan blob storage & bukti bayar (Fase J) |
 | [`PRD TRD.md`](PRD%20TRD.md) | Product & Technical Requirements (historis) |
 | [`ERD.md`](ERD.md) | Entity Relationship Diagram |
+| [`docs/portfolio/`](docs/portfolio/) | Teks dan gambar untuk halaman portofolio |
 | [`BUILD_MANIFEST.md`](BUILD_MANIFEST.md) | Bukti progres & roadmap |
 
 ---
 
-## Ujian
+## Pengujian
 
 ```bash
 # Unit test (Mockito, MockMvc) — tidak butuh Docker
@@ -294,7 +294,6 @@ mvn test
 
 # Integration test dengan Testcontainers (PostgreSQL) — butuh Docker
 # PostgreSQL dan Redis dinyalakan sendiri, tidak perlu docker compose
-docker compose up -d redis
 mvn verify
 ```
 
@@ -321,13 +320,13 @@ mvn -Psecurity-scan -DskipTests verify
 Hasil pengukuran nyata (flash sale race, retry storm, outbox) ada di
 [`docs/05_LOAD_TEST_PROOFS.md`](docs/05_LOAD_TEST_PROOFS.md).
 
-Laporan ujian akan ditimpan di `target/surefire-reports/`.
+Laporan test tersimpan di `target/surefire-reports/`.
 
 ---
 
 ## Docker (Production)
 
-### Bangun imej
+### Bangun image
 
 ```bash
 docker build -t finledger-engine:1.0.0 .
@@ -339,7 +338,7 @@ docker build -t finledger-engine:1.0.0 .
 docker run -p 8080:8080 --env-file .env finledger-engine:1.0.0
 ```
 
-### Docker Compose (infrastruktur sahaja)
+### Docker Compose (infrastruktur saja)
 
 ```bash
 docker compose up -d
@@ -352,32 +351,32 @@ docker compose up -d
 Setiap push dan pull request ke `main` / `develop` akan memicu pipeline GitHub Actions:
 
 1. Build Maven (`mvn clean verify`)
-2. Ujian dengan PostgreSQL dan Redis sebagai service container
-3. Publish artefact ujian
-4. Bangun imej Docker (hanya push ke `main`)
+2. Test dengan PostgreSQL, Redis, dan S3Mock dari Testcontainers
+3. Unggah laporan test, SpotBugs, dan JaCoCo
+4. Bangun image Docker (hanya push ke `main`)
 
-Lihat fail: `.github/workflows/ci.yml`
+Lihat `.github/workflows/ci.yml`
 
 ---
 
 ## Kontribusi
 
-Projek ini adalah portofolio pribadi untuk permohonan kerja Backend Developer di GLI. Feedback, cadangan rekabentuk, dan pull request dibuka untuk meningkatkan kualiti kod dan dokumentasi.
+Proyek ini adalah portofolio pribadi untuk lamaran kerja Backend Developer di GLI. Feedback, saran desain, dan pull request diterima untuk meningkatkan kualitas kode dan dokumentasi.
 
 1. Fork repositori
 2. Buat branch fitur (`git checkout -b fitur/nama-fitur`)
-3. Commit mengikut conventional commits (`feat:`, `fix:`, `docs:`, ...)
+3. Commit mengikuti conventional commits (`feat:`, `fix:`, `docs:`, ...)
 4. Buka pull request
 
 ---
 
 ## Lisensi
 
-Projek ini dibina untuk tujuan portofolio karir. Tidak terdapat klien komersial yang terlibat.
+Proyek ini dibuat untuk portofolio. Tidak ada klien komersial yang terlibat.
 
 ---
 
-**Dibina oleh:** Ridwan  
+**Dibuat oleh:** Ridwan  
 **Target:** Backend Developer (Java) — PT Global Loyalty Indonesia  
 **Lokasi:** Yogyakarta  
 **Tanggal:** Oktober 2026

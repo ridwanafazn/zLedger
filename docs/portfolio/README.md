@@ -1,0 +1,78 @@
+# Bahan portofolio zLedger
+
+Teks dan gambar untuk halaman proyek. Semua gambar aplikasi diambil dari aplikasi yang berjalan
+lokal pada 27 Desember 2026, dengan data demo. Setiap angka bisa diulang dengan perintah di bagian akhir.
+
+## Tagline
+
+Kiosk belanja di atas mesin ledger double-entry. Bayar pakai rupiah dan poin sekaligus, lalu buka jurnalnya.
+
+## Peran
+
+Backend dan frontend, dikerjakan sendiri.
+
+## Stack
+
+Java 21, Spring Boot 3.4, PostgreSQL 16, Redis 7, Apache Kafka, Flyway, Testcontainers, Prometheus, Grafana,
+Docker, Next.js 16, React 19, TypeScript, Tailwind CSS 4.
+
+## Ringkasan
+
+Orang belanja Rp138.500, membayar Rp136.000 dari saldo dan sisanya dengan 2.500 poin. Kalau koneksi putus
+di tengah jalan, apakah ia tertagih dua kali? Kalau dua puluh orang berebut lima voucher, apakah kuotanya
+jebol? zLedger saya buat untuk menjawab pertanyaan seperti itu dengan sistem yang bisa dicoba.
+
+Backend-nya mencatat setiap pembayaran, hadiah poin, refund, dan pencairan ke toko sebagai jurnal dua sisi.
+Di depannya ada kiosk belanja: isi keranjang, bayar, lalu lihat dari mana uang dan poin keluar dan ke mana
+masuknya. Halaman bukti menjalankan uji tagihan ganda, rebutan voucher, dan rekonsiliasi langsung ke backend.
+
+## Sorotan
+
+- **Satu pembayaran, dua mata uang.** Rupiah dan poin didebit dari dompet masing-masing dan dikreditkan ke toko
+  dalam satu transaksi database. Kalau salah satunya kurang, tidak ada yang terpotong.
+- **Kirim ulang tidak menagih ulang.** Lima puluh permintaan kembar menghasilkan satu transaksi. Pembayaran yang
+  sudah tercatat tetap dikenali dari jurnal walau data di Redis hilang.
+- **Kuota voucher tidak jebol.** Lima puluh orang menukar voucher berkuota sepuluh secara bersamaan: sepuluh
+  berhasil, empat puluh ditolak, sisa kuota nol. Baris voucher dikunci di PostgreSQL.
+- **Poin masuk lewat Kafka.** Setiap Rp1.000 yang dibayar dengan rupiah memberi 1 poin. Event disimpan di outbox
+  bersama jurnalnya, jadi tidak hilang saat Kafka mati. Refund menarik poinnya kembali.
+- **Saldo bisa diperiksa ulang.** Rekonsiliasi menghitung kembali setiap saldo dari mutasinya dan menyimpan
+  hasilnya. Salah catat dibetulkan dengan jurnal balik, bukan dengan mengubah entri lama.
+- **243 test backend dan 32 test kiosk.** Test integrasi memakai PostgreSQL, Redis, dan S3Mock sungguhan di container.
+  Kiosk diperiksa dengan axe di ponsel dan desktop tanpa temuan WCAG 2.2 AA.
+
+## Gambar
+
+| File | Keterangan | Slot lama di Cloudinary |
+|---|---|---|
+| `zledger-cover.webp` | Rak belanja dan struk zLedger, dengan teknologi yang dipakai | `zledger` |
+| `zledger-01-login.webp` | Halaman masuk dengan contoh jurnal dan tiga akun demo | `zledger-01-login` |
+| `zledger-02-belanja.webp` | Rak belanja dengan saldo dan poin di header | `zledger-02-wallet-catalog` |
+| `zledger-03-keranjang.webp` | Separuh poin dipakai, sisanya dari saldo | `zledger-03-multi-tender-cart` |
+| `zledger-04-struk.webp` | Struk berisi jurnal asli, poin sudah masuk | `zledger-04-checkout-success` |
+| `zledger-05-jurnal.webp` | Riwayat transaksi dan jurnal dua sisinya | `zledger-05-double-entry-audit` |
+| `zledger-06-idempotency.webp` | Lima permintaan kembar, satu transaksi | `zledger-06-idempotency-proof` |
+| `zledger-07-konkurensi.webp` | Dua puluh peminat, lima voucher | `zledger-07-concurrency-proof` |
+| `zledger-08-rekonsiliasi.webp` | Setiap saldo cocok dengan jurnalnya | `zledger-08-reconciliation-proof` |
+| `zledger-09-swagger.webp` | Dokumentasi API di Swagger UI | `zledger-09-swagger` |
+| `zledger-10-cakupan-test.webp` | Laporan JaCoCo, 84% instruksi | `zledger-10-ci-coverage` |
+| `zledger-11-arsitektur.webp` | Alur satu pembayaran dari kiosk sampai poin masuk | baru |
+| `zledger-12-ponsel.webp` | Belanja, bayar, dan struk di ponsel | baru |
+
+Foto produk: Open Food Facts, Open Beauty Facts (CC BY-SA), VinhNguyen.1257 lewat Wikimedia Commons
+(CC BY-SA 4.0), dan satu foto domain publik. Rincian tautannya ada di README `finledger-pos`. Cantumkan
+kredit ini di halaman portofolio. Logo teknologi dari Simple Icons; merek milik pemiliknya masing-masing.
+
+## Sebelum ditayangkan
+
+Aplikasi publik dan repo GitHub masih versi lama. Terbitkan kode terbaru lebih dulu, supaya teks dan gambar
+di atas sesuai dengan yang dibuka pengunjung.
+
+## Cara mengulang angkanya
+
+| Klaim | Cara |
+|---|---|
+| 243 test backend dan cakupannya | `mvn verify`, lalu buka `target/site/jacoco/index.html` |
+| 32 test kiosk | `npm test` di `finledger-pos` |
+| Tagihan ganda, voucher, rekonsiliasi | Halaman `/proof` dengan akun admin |
+| 50 permintaan bersamaan | [`docs/05_LOAD_TEST_PROOFS.md`](../05_LOAD_TEST_PROOFS.md), skenario 2 dan 5 |

@@ -40,3 +40,4 @@ You are a Principal Java Engineer. Read the current environment state carefully 
 
 ## 🔮 FUTURE SPRINT (Wait for explicit user permission)
 - [x] Rombak frontend, aksesibilitas, dan performa.
+- [x] Logo, ikon, foto produk, dan bahan portofolio (`docs/portfolio/`).

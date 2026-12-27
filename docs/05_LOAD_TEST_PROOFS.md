@@ -64,6 +64,10 @@ tidak ada error 5xx.
 **Kesimpulan:** idempotency AOP (Redis) mengembalikan respons cache untuk retry
 identik; unique constraint database menjadi lapisan kedua.
 
+**Diulang 27 Desember 2026** pada kode terbaru: 50 request, 1 transaksi, saldo 90.000.
+Kiriman yang tiba saat request pertama masih diproses dijawab `409` dan aman diulang; ini
+yang biasanya terlihat di `/proof`, karena kelima request tiba hampir bersamaan.
+
 ## Skenario 3 — Validasi Double-Entry
 
 Setiap transaksi diperiksa langsung di database:
@@ -111,7 +115,7 @@ meski transaksi bisnis sudah commit.
 
 **Kesimpulan:** kunci `PESSIMISTIC_WRITE` pada baris voucher menyerialkan
 pengecekan + pengurangan kuota, sehingga tidak terjadi overselling meski
-50 request tiba bersamaan. Skenario juga diuji otomatis di
+50 request tiba bersamaan. Diulang 27 Desember 2026: 10 berhasil, 40 ditolak, sisa kuota 0. Skenario juga diuji otomatis di
 `VoucherConcurrencyIntegrationTest` (kuota 5, 20 user paralel).
 
 ## Skenario 6 — Settlement Merchant & Rekonsiliasi (Fase I)
