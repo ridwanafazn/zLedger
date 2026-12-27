@@ -23,7 +23,7 @@ di tengah jalan, apakah ia tertagih dua kali? Kalau dua puluh orang berebut lima
 jebol? zLedger saya buat untuk menjawab pertanyaan seperti itu dengan sistem yang bisa dicoba.
 
 Backend-nya mencatat setiap pembayaran, hadiah poin, refund, dan pencairan ke toko sebagai jurnal dua sisi.
-Di depannya ada kiosk belanja: isi keranjang, bayar, lalu lihat dari mana uang dan poin keluar dan ke mana
+Di depannya ada Kiosq, kiosk belanja: isi keranjang, bayar, lalu lihat dari mana uang dan poin keluar dan ke mana
 masuknya. Halaman bukti menjalankan uji tagihan ganda, rebutan voucher, dan rekonsiliasi langsung ke backend.
 
 ## Sorotan
@@ -49,7 +49,7 @@ masuknya. Halaman bukti menjalankan uji tagihan ganda, rebutan voucher, dan reko
 
 | File | Keterangan | Slot lama di Cloudinary |
 |---|---|---|
-| `zledger-cover.webp` | Rak belanja dan struk zLedger, dengan teknologi yang dipakai | `zledger` |
+| `zledger-cover.webp` | Rak belanja dan struk Kiosq, dengan teknologi yang dipakai | `zledger` |
 | `zledger-01-login.webp` | Halaman masuk dengan contoh jurnal dan tiga akun demo | `zledger-01-login` |
 | `zledger-02-belanja.webp` | Rak belanja dengan saldo dan poin di header | `zledger-02-wallet-catalog` |
 | `zledger-03-keranjang.webp` | Separuh poin dipakai, sisanya dari saldo | `zledger-03-multi-tender-cart` |
@@ -62,18 +62,15 @@ masuknya. Halaman bukti menjalankan uji tagihan ganda, rebutan voucher, dan reko
 | `zledger-10-cakupan-test.webp` | Laporan JaCoCo, 85% instruksi | `zledger-10-ci-coverage` |
 | `zledger-11-arsitektur.webp` | Alur satu pembayaran dari kiosk sampai poin masuk | baru |
 | `zledger-12-ponsel.webp` | Belanja, bayar, dan struk di ponsel | baru |
-| `zledger-13-pencairan.webp` | Batch toko yang sudah dibayar, dengan jurnalnya | baru |
+| `zledger-13-pencairan.webp` | Batch toko yang sudah dibayar setelah dipotong pengembalian, dengan jurnalnya | baru |
 | `zledger-14-pengembalian.webp` | Belanja yang sudah dikembalikan, dengan jurnal baliknya | baru |
-| `zledger-splash.webp` | Logo terbentuk dari dua keping saat aplikasi dibuka (gambar bergerak) | baru |
+| `zledger-splash.webp` | Logo Kiosq terbentuk dari gagang dan keranjang saat aplikasi dibuka (gambar bergerak) | baru |
 
 Foto produk: Open Food Facts, Open Beauty Facts (CC BY-SA), VinhNguyen.1257 lewat Wikimedia Commons
 (CC BY-SA 4.0), dan satu foto domain publik. Rincian tautannya ada di README `finledger-pos`. Cantumkan
 kredit ini di halaman portofolio. Logo teknologi dari Simple Icons; merek milik pemiliknya masing-masing.
 
 ## Sebelum ditayangkan
-
-Frontend sekarang bernama **Kiosq** dan memakai logo baru. Gambar aplikasi di folder ini masih menampilkan nama dan
-logo lama, jadi perlu diambil ulang.
 
 Aplikasi publik dan repo GitHub masih versi lama. Terbitkan kode terbaru lebih dulu, supaya teks dan gambar
 di atas sesuai dengan yang dibuka pengunjung.
