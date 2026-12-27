@@ -23,6 +23,8 @@ import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -268,10 +270,11 @@ class LedgerServiceImplTest {
         verify(journalTransactionRepository, never()).save(any(JournalTransaction.class));
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {"REWARD-", "REVERSAL-", "VOUCHER-", "SETTLEMENT-PAYOUT-"})
     @DisplayName("Klien tidak boleh memakai awalan kunci jurnal milik sistem")
-    void processMultiTenderPayment_reservedKey_shouldBeRejected() {
-        request.setIdempotencyKey("REWARD-" + UUID.randomUUID());
+    void processMultiTenderPayment_reservedKey_shouldBeRejected(String prefix) {
+        request.setIdempotencyKey(prefix + UUID.randomUUID());
 
         assertThatThrownBy(() -> ledgerService.processMultiTenderPayment(request))
                 .isInstanceOf(IllegalArgumentException.class)

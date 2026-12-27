@@ -8,7 +8,7 @@ import java.util.List;
  */
 public final class ReservedIdempotencyKeys {
 
-    private static final List<String> PREFIXES = List.of("REWARD-", "REVERSAL-", "VOUCHER-");
+    private static final List<String> PREFIXES = List.of("REWARD-", "REVERSAL-", "VOUCHER-", "SETTLEMENT-PAYOUT-");
 
     private ReservedIdempotencyKeys() {
     }

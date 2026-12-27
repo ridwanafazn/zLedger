@@ -51,7 +51,8 @@ If a network timeout occurs, the mobile app can safely resend the exact same req
 
 - Selama permintaan pertama masih berjalan, permintaan dengan key yang sama dijawab `409` `IDEMPOTENCY_REJECTED`. Kirim ulang sebentar lagi dengan key yang sama.
 - `POST /ledger/checkout` tetap aman bila Redis kehilangan datanya: jurnal diperiksa lebih dulu, dan pembayaran yang sudah tercatat dijawab dengan `transactionId` aslinya serta saldo terkini.
-- Endpoint lain tidak pernah memproses dua kali, tetapi tanpa respons tersimpan jawabannya `409`.
+- Tanpa respons tersimpan, penukaran voucher, pembuatan akun, refund, dan settlement tidak menggandakan data karena dijaga status, kunci baris, atau kunci unik di database. Jawabannya error `4xx`, bukan respons aslinya.
+- `PATCH /ledger/accounts/{id}/status` tidak menyimpan key di database. Tanpa Redis, permintaan yang sama dinilai ulang terhadap status akun saat itu.
 
 ## 3. Standardized Error Handling (RFC 7807)
 Never parse random error strings again. Every error returns a consistent JSON:
