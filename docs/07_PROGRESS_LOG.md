@@ -119,7 +119,7 @@
 | 2026-12-27 | Rombak frontend "Label Rak" selesai. Aplikasi kini selalu berjalan dalam UTC: sebelumnya waktu mengikuti zona mesin, sehingga uji voucher di `/proof` gagal bila backend jalan di luar Docker. Baris lama dari mesin WIB akan tampil 7 jam lebih maju |
 | 2026-12-27 | Tagihan ganda ditutup: checkout dengan key yang sudah tercatat di jurnal menjawab transaksi aslinya walau Redis kosong, dan kunci proses di Redis hanya 120 detik supaya server yang mati tidak menahan percobaan ulang 24 jam. Refresh token diambil dan dihapus sekaligus. Endpoint admin punya test; semua integration test menyalakan Redis sendiri |
 | 2026-12-27 | Fase P: kiosk memakai logo, ikon, dan foto produk asli; bahan portofolio di `docs/portfolio/`; dokumen diselaraskan ulang dan uji konkurensi diulang |
-| 2026-12-27 | Fase Q: registrasi membuat dompet beserta saldo awal demo dalam satu transaksi; settlement menolak periode yang belum lewat 60 detik (pembayaran yang tersimpan setelah batch dibuat dulu bisa terlewat selamanya); kiosk punya logo baru, splash, layar `/daftar` dan `/settlement` |
+| 2026-12-27 | Fase Q: registrasi membuat dompet beserta saldo awal demo dalam satu transaksi; settlement menolak periode yang belum lewat 60 detik (pembayaran yang tersimpan setelah batch dibuat dulu bisa terlewat selamanya); kiosk punya logo baru, splash, layar `/daftar` dan `/settlement`. Akun demo `customer` dan `merchant` mendapat dompet saat start, dan `settlement-smoke.ps1` disesuaikan (16/16 lulus) |
 
 ## Catatan CI
 
@@ -130,7 +130,7 @@
   (`SPRING_PROFILES_ACTIVE=dev` dipakai CI), sehingga `/actuator/prometheus` → 500.
   Diperbaiki di `e26fc9c` dan dijaga oleh regression test.
 - `ci.yml` (setiap push): unit + integration + SpotBugs + JaCoCo. Target < 5 menit.
-- Uji lokal terakhir: **211 unit + 34 integration**, cakupan instruksi 84%, baris 86%, cabang 63%.
+- Uji lokal terakhir: **211 unit + 35 integration**, cakupan instruksi 85%, baris 87%, cabang 65%.
   Integration test presigned upload memakai container `adobe/s3mock:3.5.2`, sehingga
   jalur S3 nyata ikut diuji di CI.
 - `security-scan.yml` (mingguan/manual/perubahan `pom.xml`): OWASP Dependency-Check.

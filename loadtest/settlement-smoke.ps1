@@ -17,7 +17,10 @@
 #>
 param(
     [string]$BaseUrl = "http://localhost:8080",
-    [int]$Amount = 40000
+    [int]$Amount = 40000,
+    # Sama dengan SETTLEMENT_CLOSE_DELAY pada aplikasi yang diuji.
+    [int]$CloseDelaySeconds = 60,
+    [string]$DbContainer = "finledger-postgres"
 )
 
 $ErrorActionPreference = "Stop"
@@ -55,9 +58,8 @@ $admin = Login "admin" "admin123"
 $suffix = [guid]::NewGuid().ToString("N").Substring(0, 6).ToUpper()
 $customer = "smoke-cust-$suffix"
 $merchant = "smoke-merch-$suffix"
-$now = Get-Date
-$from = $now.AddMinutes(-10).ToString("yyyy-MM-ddTHH:mm:ss")
-$to = $now.AddMinutes(10).ToString("yyyy-MM-ddTHH:mm:ss")
+# Aplikasi memakai UTC.
+$from = [DateTime]::UtcNow.AddMinutes(-10).ToString("yyyy-MM-ddTHH:mm:ss")
 
 Write-Host "`n=== 1. Siapkan akun & transaksi ===" -ForegroundColor Cyan
 $r = Post-Json "/api/v1/ledger/accounts" $admin (@{
@@ -72,6 +74,10 @@ $r = Post-Json "/api/v1/ledger/checkout" $admin (@{
     tenders = @(@{ currency = "IDR"; amount = $Amount; description = "smoke settlement" })
 } | ConvertTo-Json -Compress -Depth 5) "smoke-co-$suffix"
 Check "checkout merchant" ($r.code -eq "200" -or $r.code -eq "201") "HTTP $($r.code)"
+
+$to = [DateTime]::UtcNow.AddSeconds(1).ToString("yyyy-MM-ddTHH:mm:ss")
+Write-Host "`nMenunggu $($CloseDelaySeconds + 3) detik sampai periode boleh ditutup..."
+Start-Sleep -Seconds ($CloseDelaySeconds + 3)
 
 Write-Host "`n=== 2. Preview settlement ===" -ForegroundColor Cyan
 $previewUrl = "$BaseUrl/api/v1/settlements/preview?merchantId=$merchant&currency=IDR&from=$from&to=$to"
@@ -126,13 +132,17 @@ UNION SELECT transaction_id FROM ledger_entries WHERE account_id IN (SELECT id F
 UNION SELECT payout_transaction_id FROM merchant_settlements WHERE merchant_id LIKE 'smoke-%' AND payout_transaction_id IS NOT NULL;
 DELETE FROM settlement_items WHERE settlement_id IN (SELECT id FROM merchant_settlements WHERE merchant_id LIKE 'smoke-%');
 DELETE FROM merchant_settlements WHERE merchant_id LIKE 'smoke-%';
+UPDATE accounts a SET balance = a.balance - s.delta
+FROM (SELECT account_id, SUM(CASE WHEN entry_type = 'CREDIT' THEN amount ELSE -amount END) AS delta
+      FROM ledger_entries WHERE transaction_id IN (SELECT id FROM smoke_journals) GROUP BY account_id) s
+WHERE a.id = s.account_id;
 DELETE FROM ledger_entries WHERE transaction_id IN (SELECT id FROM smoke_journals);
 DELETE FROM journal_transactions WHERE id IN (SELECT id FROM smoke_journals);
-DELETE FROM accounts WHERE owner_id LIKE 'smoke-%' OR owner_id = 'system-settlement';
+DELETE FROM accounts WHERE owner_id LIKE 'smoke-%';
 DELETE FROM reconciliation_discrepancies WHERE run_id IN (SELECT id FROM reconciliation_runs WHERE notes = 'smoke-smoke');
 DELETE FROM reconciliation_runs WHERE notes = 'smoke-smoke';
 "@
-docker exec finledger-postgres psql -U finledger -d finledger -q -c $sql | Out-Null
+docker exec $DbContainer psql -U finledger -d finledger -q -c $sql | Out-Null
 Check "cleanup dieksekusi" ($LASTEXITCODE -eq 0) "psql exit=$LASTEXITCODE"
 
 $r = Post-Json "/api/v1/reconciliation/runs" $admin '{}' $null

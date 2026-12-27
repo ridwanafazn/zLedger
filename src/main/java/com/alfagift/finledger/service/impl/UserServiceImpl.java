@@ -64,12 +64,22 @@ public class UserServiceImpl implements UserService {
         UserResponse user = createInternal(request.getUsername(), request.getPassword(), request.getEmail(),
                 request.getFullName(), Set.of(UserRole.CUSTOMER));
         // Satu transaksi dengan user-nya: tidak ada akun tanpa dompet bila salah satunya gagal.
-        openWallet(username, Currency.IDR, registrationProperties.welcomeIdr());
-        openWallet(username, Currency.A_POIN, registrationProperties.welcomePoints());
+        openMissingWallets(username);
         return user;
     }
 
+    @Override
+    @Transactional
+    public void openMissingWallets(String username) {
+        String ownerId = normalizeUsername(username);
+        openWallet(ownerId, Currency.IDR, registrationProperties.welcomeIdr());
+        openWallet(ownerId, Currency.A_POIN, registrationProperties.welcomePoints());
+    }
+
     private void openWallet(String ownerId, Currency currency, BigDecimal openingBalance) {
+        if (accountRepository.existsAccountByOwnerIdAndCurrencyCustom(ownerId, currency)) {
+            return;
+        }
         accountRepository.save(Account.builder()
                 .ownerId(ownerId)
                 .accountName("Dompet " + currency + " " + ownerId)

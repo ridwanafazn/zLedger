@@ -16,6 +16,9 @@ public interface UserService {
     /** Registrasi publik; role selalu CUSTOMER. */
     UserResponse register(RegisterRequest request);
 
+    /** Membuat dompet IDR dan A_POIN yang belum ada, dengan saldo awal registrasi. */
+    void openMissingWallets(String username);
+
     /** Pembuatan user oleh ADMIN dengan role bebas. */
     UserResponse create(UserCreateRequest request, String idempotencyKey);
 

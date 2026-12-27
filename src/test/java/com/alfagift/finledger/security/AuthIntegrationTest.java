@@ -277,6 +277,22 @@ class AuthIntegrationTest {
                 .andExpect(jsonPath("$.status").value("BALANCED"));
     }
 
+    @Test
+    @DisplayName("Akun demo punya dompet di database kosong, dan start berikutnya tidak menambah saldo")
+    void demoUserHasWalletsAndRestartKeepsThem() throws Exception {
+        String token = login("customer", "customer123").get("accessToken").asText();
+        JsonNode before = wallet(token, "customer", "IDR");
+        assertThat(before.get("openingBalance").asInt()).isEqualTo(100_000);
+
+        userBootstrap.run(null);
+
+        assertThat(wallet(token, "customer", "IDR")).isEqualTo(before);
+        assertThat(wallet(token, "customer", "A_POIN").get("openingBalance").asInt()).isEqualTo(1_000);
+    }
+
+    @Autowired
+    private com.alfagift.finledger.infrastructure.security.UserBootstrap userBootstrap;
+
     private JsonNode wallet(String token, String ownerId, String currency) throws Exception {
         return read(mockMvc.perform(get("/api/v1/ledger/accounts")
                         .param("ownerId", ownerId)

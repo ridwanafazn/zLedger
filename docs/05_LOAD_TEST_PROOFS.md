@@ -122,7 +122,9 @@ pengecekan + pengurangan kuota, sehingga tidak terjadi overselling meski
 
 **Setup:** harness `loadtest/settlement-smoke.ps1` pada aplikasi lokal:
 checkout 40.000 IDR ke merchant baru, preview settlement (fee 1%),
-buat batch, replay idempotent, payout, lalu rekonsiliasi.
+buat batch, replay idempotent, payout, lalu rekonsiliasi. Skrip menunggu 63 detik karena periode baru bisa
+ditutup 60 detik setelah berakhir; untuk nilai lain, samakan `-CloseDelaySeconds` dengan `SETTLEMENT_CLOSE_DELAY`.
+Diulang pada 27 Desember 2026: 16 dari 16 pemeriksaan lulus.
 
 **Hasil aktual:**
 

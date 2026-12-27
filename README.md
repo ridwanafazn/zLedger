@@ -205,7 +205,7 @@ Mekanisme keamanan tambahan:
 - Menonaktifkan user (`PATCH /users/{id}/status`) mencabut **semua** refresh token
   dan menandai access token aktif sebagai dicabut (Redis), sehingga akses berhenti
   seketika — bukan menunggu JWT kedaluwarsa.
-- Registrasi publik tidak dapat memilih role (cegah privilege escalation). Dompetnya dibuat dalam transaksi yang sama, dengan saldo awal demo dari `WELCOME_BALANCE_IDR` (500.000) dan `WELCOME_BALANCE_POINTS` (5.000); isi `0` untuk mematikannya.
+- Registrasi publik tidak dapat memilih role (cegah privilege escalation). Dompetnya dibuat dalam transaksi yang sama, dengan saldo awal demo dari `WELCOME_BALANCE_IDR` (500.000) dan `WELCOME_BALANCE_POINTS` (5.000); isi `0` untuk mematikannya. Akun demo `customer` dan `merchant` mendapat dompet yang sama saat aplikasi dinyalakan, bila belum punya.
 
 > Di Swagger UI, klik **Authorize** dan tempel token untuk mencoba endpoint terproteksi.
 > Error 401/403 juga berformat RFC 7807.

@@ -40,7 +40,7 @@ masuknya. Halaman bukti menjalankan uji tagihan ganda, rebutan voucher, dan reko
   hasilnya. Salah catat dibetulkan dengan jurnal balik, bukan dengan mengubah entri lama.
 - **Toko dibayar per periode.** Admin menghitung hasil penjualan, membuat batch, lalu membayarnya sekali. Periode
   tidak bisa bertumpuk, dan permintaan bayar yang dikirim ulang tidak membayar dua kali.
-- **245 test backend dan 44 test kiosk.** Test integrasi memakai PostgreSQL, Redis, dan S3Mock sungguhan di container.
+- **246 test backend dan 45 test kiosk.** Test integrasi memakai PostgreSQL, Redis, dan S3Mock sungguhan di container.
   Kiosk diperiksa dengan axe di ponsel dan desktop tanpa temuan WCAG 2.2 AA.
 
 ## Gambar
@@ -57,7 +57,7 @@ masuknya. Halaman bukti menjalankan uji tagihan ganda, rebutan voucher, dan reko
 | `zledger-07-konkurensi.webp` | Dua puluh peminat, lima voucher | `zledger-07-concurrency-proof` |
 | `zledger-08-rekonsiliasi.webp` | Setiap saldo cocok dengan jurnalnya | `zledger-08-reconciliation-proof` |
 | `zledger-09-swagger.webp` | Dokumentasi API di Swagger UI | `zledger-09-swagger` |
-| `zledger-10-cakupan-test.webp` | Laporan JaCoCo, 84% instruksi | `zledger-10-ci-coverage` |
+| `zledger-10-cakupan-test.webp` | Laporan JaCoCo, 85% instruksi | `zledger-10-ci-coverage` |
 | `zledger-11-arsitektur.webp` | Alur satu pembayaran dari kiosk sampai poin masuk | baru |
 | `zledger-12-ponsel.webp` | Belanja, bayar, dan struk di ponsel | baru |
 | `zledger-13-pencairan.webp` | Batch toko yang sudah dibayar, dengan jurnalnya | baru |
@@ -76,7 +76,7 @@ di atas sesuai dengan yang dibuka pengunjung.
 
 | Klaim | Cara |
 |---|---|
-| 245 test backend dan cakupannya | `mvn verify`, lalu buka `target/site/jacoco/index.html` |
-| 44 test kiosk | `npm test` di `finledger-pos` |
+| 246 test backend dan cakupannya | `mvn verify`, lalu buka `target/site/jacoco/index.html` |
+| 45 test kiosk | `npm test` di `finledger-pos` |
 | Tagihan ganda, voucher, rekonsiliasi | Halaman `/proof` dengan akun admin |
 | 50 permintaan bersamaan | [`docs/05_LOAD_TEST_PROOFS.md`](../05_LOAD_TEST_PROOFS.md), skenario 2 dan 5 |
