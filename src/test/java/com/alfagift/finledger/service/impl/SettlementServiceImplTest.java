@@ -65,6 +65,7 @@ class SettlementServiceImplTest {
 
     private static final String MERCHANT_ID = "merchant-001";
     private static final String CLEARING_ID = "system-settlement";
+    private static final String FEE_ID = "system-fee";
     private static final UUID SETTLEMENT_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
     private static final UUID PAYOUT_ID = UUID.fromString("66666666-6666-6666-6666-666666666666");
 
@@ -91,7 +92,7 @@ class SettlementServiceImplTest {
     @BeforeEach
     void setUp() {
         SettlementProperties properties =
-                new SettlementProperties(new BigDecimal("1.0"), CLEARING_ID, Duration.ofSeconds(60));
+                new SettlementProperties(new BigDecimal("1.0"), CLEARING_ID, FEE_ID, Duration.ofSeconds(60));
         settlementService = new SettlementServiceImpl(settlementRepository, settlementItemRepository,
                 accountRepository, ledgerEntryRepository, journalTransactionRepository, properties,
                 new FinLedgerMetrics(new SimpleMeterRegistry()));
@@ -333,9 +334,12 @@ class SettlementServiceImplTest {
     class Pay {
 
         @Test
-        @DisplayName("Payout memposting jurnal SETTLEMENT DEBIT merchant / CREDIT clearing")
+        @DisplayName("Payout memposting jurnal SETTLEMENT DEBIT merchant / CREDIT clearing dan pendapatan fee")
         void shouldPostBalancedSettlementJournal() {
-            MerchantSettlement pending = settlement(SettlementStatus.PENDING, "1000.0000");
+            MerchantSettlement pending = settlement(SettlementStatus.PENDING, "990.0000");
+            Account fee = account(UUID.randomUUID(), FEE_ID, AccountType.REVENUE, BigDecimal.ZERO);
+            when(accountRepository.findAccountByOwnerIdAndCurrencyCustom(FEE_ID, Currency.IDR))
+                    .thenReturn(Optional.of(fee));
             Account merchant = account(UUID.randomUUID(), MERCHANT_ID, AccountType.REVENUE,
                     new BigDecimal("1000.0000"));
             Account clearing = account(UUID.randomUUID(), CLEARING_ID, AccountType.ASSET,
@@ -359,7 +363,8 @@ class SettlementServiceImplTest {
             assertThat(response.getStatus()).isEqualTo(SettlementStatus.PAID);
             assertThat(response.getPayoutTransactionId()).isEqualTo(PAYOUT_ID);
             assertThat(merchant.getBalance()).isEqualByComparingTo("0");
-            assertThat(clearing.getBalance()).isEqualByComparingTo("1000");
+            assertThat(clearing.getBalance()).isEqualByComparingTo("990");
+            assertThat(fee.getBalance()).isEqualByComparingTo("10");
 
             ArgumentCaptor<JournalTransaction> captor = ArgumentCaptor.forClass(JournalTransaction.class);
             verify(journalTransactionRepository, org.mockito.Mockito.atLeastOnce()).save(captor.capture());
@@ -404,15 +409,44 @@ class SettlementServiceImplTest {
         }
 
         @Test
-        @DisplayName("Saldo merchant kurang harus ditolak")
-        void shouldRejectInsufficientMerchantBalance() {
-            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID))
-                    .thenReturn(Optional.of(settlement(SettlementStatus.PENDING, "1000.0000")));
+        @DisplayName("Batch tanpa fee hanya punya dua entri dan tidak membuat akun pendapatan")
+        void shouldSkipFeeEntryWhenFeeIsZero() {
+            MerchantSettlement pending = settlement(SettlementStatus.PENDING, "1000.0000");
+            pending.setFeeAmount(BigDecimal.ZERO.setScale(4));
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID)).thenReturn(Optional.of(pending));
             when(accountRepository.findAccountByOwnerIdAndCurrencyCustom(MERCHANT_ID, Currency.IDR))
                     .thenReturn(Optional.of(account(UUID.randomUUID(), MERCHANT_ID, AccountType.REVENUE,
-                            new BigDecimal("500.0000"))));
+                            new BigDecimal("1000.0000"))));
             when(accountRepository.findAccountByOwnerIdAndCurrencyCustom(CLEARING_ID, Currency.IDR))
                     .thenReturn(Optional.of(account(UUID.randomUUID(), CLEARING_ID, AccountType.ASSET,
+                            BigDecimal.ZERO)));
+            ArgumentCaptor<JournalTransaction> captor = ArgumentCaptor.forClass(JournalTransaction.class);
+            when(journalTransactionRepository.save(captor.capture()))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+            when(settlementRepository.save(any(MerchantSettlement.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+
+            settlementService.pay(SETTLEMENT_ID, "PAYOUT-0");
+
+            assertThat(captor.getValue().getLedgerEntries()).hasSize(2);
+            verify(accountRepository, org.mockito.Mockito.never())
+                    .findAccountByOwnerIdAndCurrencyCustom(FEE_ID, Currency.IDR);
+        }
+
+        @Test
+        @DisplayName("Saldo merchant yang hanya cukup untuk net, tidak untuk fee, harus ditolak")
+        void shouldRejectInsufficientMerchantBalance() {
+            when(settlementRepository.findByIdForUpdate(SETTLEMENT_ID))
+                    .thenReturn(Optional.of(settlement(SettlementStatus.PENDING, "990.0000")));
+            when(accountRepository.findAccountByOwnerIdAndCurrencyCustom(MERCHANT_ID, Currency.IDR))
+                    .thenReturn(Optional.of(account(UUID.randomUUID(), MERCHANT_ID, AccountType.REVENUE,
+                            new BigDecimal("995.0000"))));
+            when(accountRepository.findAccountByOwnerIdAndCurrencyCustom(CLEARING_ID, Currency.IDR))
+                    .thenReturn(Optional.of(account(UUID.randomUUID(), CLEARING_ID, AccountType.ASSET,
+                            BigDecimal.ZERO)));
+
+            when(accountRepository.findAccountByOwnerIdAndCurrencyCustom(FEE_ID, Currency.IDR))
+                    .thenReturn(Optional.of(account(UUID.randomUUID(), FEE_ID, AccountType.REVENUE,
                             BigDecimal.ZERO)));
 
             assertThatThrownBy(() -> settlementService.pay(SETTLEMENT_ID, "PAYOUT-4"))

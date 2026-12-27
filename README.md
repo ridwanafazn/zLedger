@@ -267,7 +267,7 @@ Mekanisme keamanan tambahan:
 - Metrik checkout tersedia di `/actuator/metrics/ledger.checkout`.
 - CORS diaktifkan untuk `http://localhost:3000` dan `http://localhost:5173` (atur via `CORS_ALLOWED_ORIGINS`).
 - Reversal tidak mengubah transaksi asal; dibuat jurnal `REFUND` dengan entri kompensasi (`debit ↔ credit`).
-- Settlement: `net = gross − refund − fee`, periode `[start, end)`, payout = jurnal `SETTLEMENT` (DEBIT merchant, CREDIT akun clearing sistem). Periode bertumpuk dan payout ganda → `409`. Periode baru bisa ditutup 60 detik setelah berakhir (`SETTLEMENT_CLOSE_DELAY`), supaya pembayaran yang masih diproses tidak terlewat. Fee dipotong dari payout dan tetap berada di saldo merchant; belum ada jurnal pendapatan fee.
+- Settlement: `net = gross − refund − fee`, periode `[start, end)`, payout = jurnal `SETTLEMENT` (DEBIT merchant sebesar net + fee, CREDIT akun clearing sebesar net, CREDIT akun pendapatan `system-fee` sebesar fee). Periode bertumpuk dan payout ganda → `409`. Periode baru bisa ditutup 60 detik setelah berakhir (`SETTLEMENT_CLOSE_DELAY`), supaya pembayaran yang masih diproses tidak terlewat. Batch yang dibayar sebelum Fase R tidak diubah: fee-nya masih ada di saldo merchant.
 
 ---
 

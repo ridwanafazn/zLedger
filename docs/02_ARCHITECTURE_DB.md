@@ -83,7 +83,8 @@ Rumus: `gross` = total CREDIT merchant dari jurnal `PAYMENT` dalam periode;
 `refund` = total DEBIT merchant dari jurnal `REFUND` (reversal `PAYMENT`);
 `fee = (gross − refund) × fee_percent / 100` (skala 4, HALF_UP);
 `net = gross − refund − fee`. Payout memposting jurnal `SETTLEMENT`
-(DEBIT akun merchant, CREDIT akun clearing `system-settlement`).
+(DEBIT akun merchant sebesar net + fee, CREDIT akun clearing `system-settlement` sebesar net,
+CREDIT akun pendapatan `system-fee` sebesar fee; tanpa entri fee bila fee nol).
 
 ### Tables: `reconciliation_runs` & `reconciliation_discrepancies` (Fase I)
 Audit trail rekonsiliasi saldo terhadap ledger.

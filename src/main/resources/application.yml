@@ -112,6 +112,8 @@ app:
     fee-percent: ${SETTLEMENT_FEE_PERCENT:1.0}
     # Owner akun sistem yang menerima payout settlement merchant (dibuat otomatis bila belum ada)
     clearing-owner-id: ${SETTLEMENT_CLEARING_OWNER_ID:system-settlement}
+    # Owner akun sistem yang menerima pendapatan fee (dibuat otomatis bila belum ada)
+    fee-owner-id: ${SETTLEMENT_FEE_OWNER_ID:system-fee}
     # Periode baru boleh ditutup setelah berakhir selama ini, agar pembayaran yang masih diproses ikut terhitung
     close-delay: ${SETTLEMENT_CLOSE_DELAY:60s}
   # --- Object storage bukti bayar (Fase J) ---

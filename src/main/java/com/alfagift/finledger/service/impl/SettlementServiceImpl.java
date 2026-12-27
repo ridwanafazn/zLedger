@@ -62,8 +62,8 @@ import java.util.UUID;
  *       tidak bisa menghasilkan periode overlap.</li>
  *   <li><b>Payout sekali saja</b> â€” baris settlement dikunci
  *       {@code PESSIMISTIC_WRITE} lalu status diperiksa ulang.</li>
- *   <li><b>Double-entry</b> â€” payout selalu menghasilkan pasangan DEBIT merchant
- *       dan CREDIT akun clearing dengan nominal sama.</li>
+ *   <li><b>Double-entry</b> â€” payout mendebit merchant sebesar net + fee, lalu
+ *       mengkredit akun clearing sebesar net dan akun pendapatan sebesar fee.</li>
  * </ol>
  */
 @Service
@@ -258,17 +258,30 @@ public class SettlementServiceImpl implements SettlementService {
                 .orElseThrow(() -> new IllegalArgumentException(String.format(
                         "Akun merchant %s (%s) tidak ditemukan", settlement.getMerchantId(), settlement.getCurrency())));
 
-        Account clearingAccount = getOrCreateClearingAccount(settlement.getCurrency());
-        lockAccountsForUpdate(merchantAccount, clearingAccount);
+        BigDecimal net = settlement.getNetAmount();
+        BigDecimal fee = settlement.getFeeAmount();
+        BigDecimal total = net.add(fee);
+
+        Currency currency = settlement.getCurrency();
+        Account clearingAccount = getOrCreateSystemAccount(settlementProperties.clearingOwnerId(),
+                "Settlement Clearing - " + currency, AccountType.ASSET, currency);
+        // Entri ledger harus positif, jadi batch tanpa fee tidak menyentuh akun pendapatan.
+        Account feeAccount = fee.signum() > 0
+                ? getOrCreateSystemAccount(settlementProperties.feeOwnerId(),
+                        "Pendapatan Fee - " + currency, AccountType.REVENUE, currency)
+                : null;
+        lockAccountsForUpdate(merchantAccount, clearingAccount, feeAccount);
 
         ensureActive(merchantAccount);
         ensureActive(clearingAccount);
+        if (feeAccount != null) {
+            ensureActive(feeAccount);
+        }
 
-        BigDecimal net = settlement.getNetAmount();
-        if (merchantAccount.getBalance().compareTo(net) < 0) {
+        if (merchantAccount.getBalance().compareTo(total) < 0) {
             throw new InsufficientBalanceException(String.format(
                     "Saldo merchant %s tidak cukup untuk payout settlement %s. Tersedia: %s, dibutuhkan: %s",
-                    settlement.getMerchantId(), settlementId, merchantAccount.getBalance(), net));
+                    settlement.getMerchantId(), settlementId, merchantAccount.getBalance(), total));
         }
 
         JournalTransaction payout = JournalTransaction.builder()
@@ -284,7 +297,7 @@ public class SettlementServiceImpl implements SettlementService {
                 .journalTransaction(payout)
                 .account(merchantAccount)
                 .entryType(EntryType.DEBIT)
-                .amount(net)
+                .amount(total)
                 .build());
         payout.addLedgerEntry(LedgerEntry.builder()
                 .journalTransaction(payout)
@@ -293,7 +306,18 @@ public class SettlementServiceImpl implements SettlementService {
                 .amount(net)
                 .build());
 
-        merchantAccount.setBalance(merchantAccount.getBalance().subtract(net));
+        if (feeAccount != null) {
+            payout.addLedgerEntry(LedgerEntry.builder()
+                    .journalTransaction(payout)
+                    .account(feeAccount)
+                    .entryType(EntryType.CREDIT)
+                    .amount(fee)
+                    .build());
+            feeAccount.setBalance(feeAccount.getBalance().add(fee));
+            accountRepository.save(feeAccount);
+        }
+
+        merchantAccount.setBalance(merchantAccount.getBalance().subtract(total));
         clearingAccount.setBalance(clearingAccount.getBalance().add(net));
 
         accountRepository.save(merchantAccount);
@@ -306,8 +330,8 @@ public class SettlementServiceImpl implements SettlementService {
         MerchantSettlement saved = settlementRepository.save(settlement);
 
         metrics.settlementPaid(saved.getCurrency().name(), net);
-        log.info("Settlement {} dibayar: payout={}, net={}, merchant={}",
-                settlementId, payout.getId(), net, settlement.getMerchantId());
+        log.info("Settlement {} dibayar: payout={}, net={}, fee={}, merchant={}",
+                settlementId, payout.getId(), net, fee, settlement.getMerchantId());
 
         return toResponse(saved, true);
     }
@@ -455,13 +479,12 @@ public class SettlementServiceImpl implements SettlementService {
                 .build();
     }
 
-    private Account getOrCreateClearingAccount(Currency currency) {
-        return accountRepository.findAccountByOwnerIdAndCurrencyCustom(
-                        settlementProperties.clearingOwnerId(), currency)
+    private Account getOrCreateSystemAccount(String ownerId, String name, AccountType type, Currency currency) {
+        return accountRepository.findAccountByOwnerIdAndCurrencyCustom(ownerId, currency)
                 .orElseGet(() -> accountRepository.save(Account.builder()
-                        .ownerId(settlementProperties.clearingOwnerId())
-                        .accountName("Settlement Clearing - " + currency)
-                        .accountType(AccountType.ASSET)
+                        .ownerId(ownerId)
+                        .accountName(name)
+                        .accountType(type)
                         .currency(currency)
                         .balance(BigDecimal.ZERO)
                         .build()));

@@ -198,7 +198,7 @@ class SettlementIntegrationTest {
         assertThat(payout.getReferenceType()).isEqualTo(ReferenceType.SETTLEMENT);
 
         List<LedgerEntry> payoutEntries = ledgerEntryRepository.findByJournalTransactionId(payout.getId());
-        assertThat(payoutEntries).hasSize(2);
+        assertThat(payoutEntries).hasSize(3);
 
         BigDecimal debit = payoutEntries.stream()
                 .filter(entry -> entry.getEntryType() == EntryType.DEBIT)
@@ -208,12 +208,14 @@ class SettlementIntegrationTest {
                 .filter(entry -> entry.getEntryType() == EntryType.CREDIT)
                 .map(LedgerEntry::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        assertThat(debit).isEqualByComparingTo(credit).isEqualByComparingTo("49500");
+        assertThat(debit).isEqualByComparingTo(credit).isEqualByComparingTo("50000");
 
-        // Then: saldo merchant tersisa 60000 - 10000 - 49500 = 500
+        // Then: fee 500 menjadi pendapatan, dan merchant tidak menyisakan saldo
+        assertThat(accountRepository.findAccountByOwnerIdAndCurrencyCustom("system-fee", Currency.IDR)
+                .orElseThrow().getBalance()).isEqualByComparingTo("500");
         Account merchantAfter = accountRepository
                 .findAccountByOwnerIdAndCurrencyCustom(merchantId, Currency.IDR).orElseThrow();
-        assertThat(merchantAfter.getBalance()).isEqualByComparingTo("500");
+        assertThat(merchantAfter.getBalance()).isZero();
 
         // Then: payout kedua ditolak
         assertThatThrownBy(() -> settlementService.pay(settlement.getId(), "it-set-pay-again-" + suffix))

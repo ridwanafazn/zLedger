@@ -39,8 +39,8 @@ masuknya. Halaman bukti menjalankan uji tagihan ganda, rebutan voucher, dan reko
 - **Saldo bisa diperiksa ulang.** Rekonsiliasi menghitung kembali setiap saldo dari mutasinya dan menyimpan
   hasilnya. Salah catat dibetulkan dengan jurnal balik, bukan dengan mengubah entri lama.
 - **Toko dibayar per periode.** Admin menghitung hasil penjualan, membuat batch, lalu membayarnya sekali. Periode
-  tidak bisa bertumpuk, dan permintaan bayar yang dikirim ulang tidak membayar dua kali.
-- **246 test backend dan 45 test kiosk.** Test integrasi memakai PostgreSQL, Redis, dan S3Mock sungguhan di container.
+  tidak bisa bertumpuk, dan permintaan bayar yang dikirim ulang tidak membayar dua kali. Fee 1% tercatat sebagai pendapatan di jurnal yang sama.
+- **247 test backend dan 46 test kiosk.** Test integrasi memakai PostgreSQL, Redis, dan S3Mock sungguhan di container.
   Kiosk diperiksa dengan axe di ponsel dan desktop tanpa temuan WCAG 2.2 AA.
 
 ## Gambar
@@ -76,7 +76,7 @@ di atas sesuai dengan yang dibuka pengunjung.
 
 | Klaim | Cara |
 |---|---|
-| 246 test backend dan cakupannya | `mvn verify`, lalu buka `target/site/jacoco/index.html` |
-| 45 test kiosk | `npm test` di `finledger-pos` |
+| 247 test backend dan cakupannya | `mvn verify`, lalu buka `target/site/jacoco/index.html` |
+| 46 test kiosk | `npm test` di `finledger-pos` |
 | Tagihan ganda, voucher, rekonsiliasi | Halaman `/proof` dengan akun admin |
 | 50 permintaan bersamaan | [`docs/05_LOAD_TEST_PROOFS.md`](../05_LOAD_TEST_PROOFS.md), skenario 2 dan 5 |

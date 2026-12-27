@@ -124,7 +124,7 @@ pengecekan + pengurangan kuota, sehingga tidak terjadi overselling meski
 checkout 40.000 IDR ke merchant baru, preview settlement (fee 1%),
 buat batch, replay idempotent, payout, lalu rekonsiliasi. Skrip menunggu 63 detik karena periode baru bisa
 ditutup 60 detik setelah berakhir; untuk nilai lain, samakan `-CloseDelaySeconds` dengan `SETTLEMENT_CLOSE_DELAY`.
-Diulang pada 27 Desember 2026: 16 dari 16 pemeriksaan lulus.
+Diulang pada 27 Desember 2026: 17 dari 17 pemeriksaan lulus.
 
 **Hasil aktual:**
 
@@ -136,12 +136,13 @@ Diulang pada 27 Desember 2026: 16 dari 16 pemeriksaan lulus.
 | Create batch periode bertumpuk (key lain) | `409 Conflict` |
 | Payout | `200` status `PAID`, `payoutTransactionId` terisi |
 | Payout ganda | `409 Conflict` |
-| Saldo merchant setelah payout | **400.0000** (= fee), tepat |
+| Saldo merchant setelah payout | **0**, tepat |
+| Pendapatan fee (`system-fee`) | **400.0000**, di jurnal payout yang sama |
 | Rekonsiliasi | `BALANCED`, `discrepancyCount = 0` |
 | Rekonsiliasi setelah data smoke dibersihkan | `BALANCED`, `discrepancyCount = 0` |
 
 **Kesimpulan:** payout settlement menghasilkan jurnal `SETTLEMENT` yang seimbang
-(DEBIT merchant = CREDIT clearing) dan tidak mengubah saldo total sistem.
+(DEBIT merchant = CREDIT clearing + CREDIT pendapatan fee) dan tidak mengubah saldo total sistem.
 Rekonsiliasi memvalidasi `balance = opening_balance + ΣCREDIT − ΣDEBIT` untuk
 seluruh akun sehingga drift sekecil apa pun akan terdeteksi. Uji otomatis setara:
 `SettlementIntegrationTest` (3 skenario) dan `ReconciliationServiceImplTest`.

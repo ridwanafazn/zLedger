@@ -42,7 +42,7 @@ public interface SettlementService {
 
     /**
      * Membayar batch: memposting jurnal {@code SETTLEMENT} (DEBIT akun merchant,
-     * CREDIT akun clearing sistem) dan menandai batch PAID.
+     * CREDIT akun clearing dan akun pendapatan fee) dan menandai batch PAID.
      */
     SettlementResponse pay(UUID settlementId, String idempotencyKey);
 

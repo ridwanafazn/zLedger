@@ -8,7 +8,7 @@
       2. preview settlement (gross, fee 1%, net)
       3. create batch PENDING + replay idempotent + tolak periode bertumpuk (409)
       4. payout -> jurnal SETTLEMENT, tolak payout ganda (409)
-      5. saldo merchant berkurang tepat sebesar net
+      5. saldo merchant habis: net ke kas, fee ke akun pendapatan
       6. jalankan rekonsiliasi -> BALANCED
       7. bersihkan data smoke lalu rekonsiliasi ulang -> tetap BALANCED
 
@@ -117,7 +117,10 @@ Check "detail memuat item jurnal" ($detail.items.Count -ge 1) "items=$($detail.i
 Write-Host "`n=== 5. Saldo merchant ===" -ForegroundColor Cyan
 $accounts = curl.exe -s "$BaseUrl/api/v1/ledger/accounts?ownerId=$merchant" -H "Authorization: Bearer $admin" | ConvertFrom-Json
 $merchantBalance = [decimal]$accounts.content[0].balance
-Check "saldo merchant = $expectedFee" ($merchantBalance -eq [decimal]$expectedFee) "balance=$merchantBalance"
+Check "saldo merchant = 0" ($merchantBalance -eq 0) "balance=$merchantBalance"
+$payout = curl.exe -s "$BaseUrl/api/v1/ledger/transactions/$($paid.payoutTransactionId)" -H "Authorization: Bearer $admin" | ConvertFrom-Json
+$feeEntry = $payout.entries | Where-Object { $_.ownerId -eq "system-fee" }
+Check "pendapatan fee = $expectedFee" ($feeEntry.entryType -eq "CREDIT" -and [decimal]$feeEntry.amount -eq [decimal]$expectedFee) "fee=$($feeEntry.amount)"
 
 Write-Host "`n=== 6. Rekonsiliasi ===" -ForegroundColor Cyan
 $r = Post-Json "/api/v1/reconciliation/runs" $admin '{"notes":"smoke-smoke"}' $null

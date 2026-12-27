@@ -86,7 +86,7 @@ public class SettlementController {
 
     @PostMapping("/{settlementId}/pay")
     @Operation(summary = "Bayar batch settlement",
-            description = "Memposting jurnal SETTLEMENT (DEBIT akun merchant, CREDIT akun clearing) dan "
+            description = "Memposting jurnal SETTLEMENT (DEBIT akun merchant, CREDIT akun clearing dan pendapatan fee) dan "
                     + "menandai batch PAID. Satu batch hanya bisa dibayar sekali.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Payout berhasil"),
