@@ -72,6 +72,9 @@ kredit ini di halaman portofolio. Logo teknologi dari Simple Icons; merek milik 
 
 ## Sebelum ditayangkan
 
+Frontend sekarang bernama **Kiosq** dan memakai logo baru. Gambar aplikasi di folder ini masih menampilkan nama dan
+logo lama, jadi perlu diambil ulang.
+
 Aplikasi publik dan repo GitHub masih versi lama. Terbitkan kode terbaru lebih dulu, supaya teks dan gambar
 di atas sesuai dengan yang dibuka pengunjung.
 
