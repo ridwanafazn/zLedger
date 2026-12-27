@@ -10,7 +10,8 @@
 3. Jalankan aplikasi: `mvn spring-boot:run` (port 8080).
 4. Login: `POST /api/v1/auth/login` (`admin/admin123`).
 5. Registrasi user baru: `POST /api/v1/auth/register`.
-6. Jalankan test: `mvn test` (unit, tanpa Docker) / `mvn verify` (butuh Docker).
+6. Jalankan test: `mvn test` (unit, tanpa Docker) / `mvn verify` (butuh Docker dan Redis di
+   `localhost:6379`; hanya `AuthIntegrationTest` yang menyalakan Redis sendiri).
 7. Cek status fase di tabel bawah; lanjutkan dari fase berstatus 🚧.
 
 ## Status Fase
@@ -29,7 +30,9 @@
 | I | Settlement & reconciliation | ✅ | `5d1f03b` |
 | J | Blob storage / bukti bayar | ✅ | commit Fase J+K |
 | K | Observability (Prometheus/Grafana) | ✅ | commit Fase J+K |
-| L | Deploy cloud | ⏸️ ditunda | — |
+| L | Deploy ke satu VPS (Docker Compose + Caddy) | ✅ | `7fb96bc`…`4527986` |
+| M | Kepemilikan dompet + validasi poin | ✅ di branch `fix/wallet-ownership`, belum di-deploy | `3fbb380` |
+| N | Earn points sungguhan (jurnal `REWARD`) | 🚧 berikutnya | — |
 
 ## Keputusan Teknis Penting
 
@@ -60,7 +63,7 @@
 ## Lingkungan Lokal
 
 - Java 21 (Temurin), Maven 3.10, Docker Desktop 29.
-- PostgreSQL 16, Redis 7, Kafka 3.8 (KRaft), S3Mock, Prometheus, Grafana via `docker-compose.yml`.
+- PostgreSQL 16, Redis 7, Kafka 3.5 (KRaft, `cp-kafka` 7.5.0), S3Mock, Prometheus, Grafana via `docker-compose.yml`.
 - Testcontainers kini berjalan lokal **dan** di CI dengan system property
   `api.version=1.43` (Docker modern menolak API < 1.40).
 - k6 tidak tersedia; harness `loadtest/local-loadtest.ps1` dan
@@ -68,8 +71,10 @@
 
 ## Known Issues / Utang Teknis
 
-1. `GET /accounts/{id}/mutations` tidak memvalidasi akun ada/tidak (mengembalikan halaman kosong).
-2. Idempotency `redeem` (legacy) hanya efektif bila klien mengirim header.
+1. Earn points belum nyata: event `POINTS_AWARDED` berisi jumlah poin yang **dibelanjakan**,
+   dan `LoyaltyPointsConsumer` hanya menulis log. Saldo tidak bertambah.
+2. `POST /ledger/redeem` (legacy) tidak mengecek voucher maupun kuota, dan idempotency-nya
+   hanya efektif bila klien mengirim header.
 3. SpotBugs report-only (belum fail build).
 4. Belum ada endpoint ganti password/reset password (registrasi & admin create sudah ada).
 5. JWT tidak membawa `jti`; revokasi berbasis username (cukup untuk skala portofolio).
@@ -103,6 +108,9 @@
 | 2026-11-10 | Backlog J/K tuntas: V10 (`status`/`upload_method`/`expires_at`), presigned upload (presign → PUT → complete, verifikasi checksum server), retensi harian + endpoint manual, 8 alert rules Prometheus; smoke presign 14/14 (file 3 MB langsung ke S3) |
 | 2026-11-10 | Fix config: `application-dev.yml` menimpa `management.endpoints.web.exposure.include` tanpa `prometheus` (CI `SPRING_PROFILES_ACTIVE=dev` mengembalikan 500 pada `/actuator/prometheus`); ditangkap CI run `42772889107` |
 
+| 2026-12-08 | Fase L: stack Docker Compose + Caddy untuk satu VPS |
+| 2026-12-27 | Fase M: non-admin hanya bisa memakai dompet miliknya, poin ≤ 0 ditolak, username pemilik dompet tidak bisa didaftarkan; dokumen diselaraskan dengan kode |
+
 ## Catatan CI
 
 - **Status: hijau** (run `42791317740`, 4m07s) untuk commit backlog J/K `fd1073b`.
@@ -112,7 +120,7 @@
   (`SPRING_PROFILES_ACTIVE=dev` dipakai CI), sehingga `/actuator/prometheus` → 500.
   Diperbaiki di `e26fc9c` dan dijaga oleh regression test.
 - `ci.yml` (setiap push): unit + integration + SpotBugs + JaCoCo. Target < 5 menit.
-- Uji lokal terakhir: **195 unit + 16 integration**, JaCoCo gate 50% terpenuhi.
+- Uji lokal terakhir: **202 unit + 17 integration**, JaCoCo gate 50% terpenuhi.
   Integration test presigned upload memakai container `adobe/s3mock:3.5.2`, sehingga
   jalur S3 nyata ikut diuji di CI.
 - `security-scan.yml` (mingguan/manual/perubahan `pom.xml`): OWASP Dependency-Check.

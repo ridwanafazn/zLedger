@@ -3,17 +3,18 @@
 All endpoints are prefixed with `/api/v1`.
 
 ## 1. Core Endpoints
-- `POST /accounts`: Create a new ledger wallet.
-- `GET /accounts/{id}`: Account detail.
-- `GET /accounts/{id}/balance`: Fetch current wallet balance.
-- `PATCH /accounts/{id}/status`: Change account status (ACTIVE/SUSPENDED/CLOSED).
-- `GET /accounts`: Search with filters + pagination.
+- `POST /ledger/accounts`: Create a new ledger wallet.
+- `GET /ledger/accounts/{id}`: Account detail.
+- `GET /ledger/accounts/{id}/balance`: Fetch current wallet balance.
+- `PATCH /ledger/accounts/{id}/status`: Change account status (ACTIVE/SUSPENDED/CLOSED).
+- `GET /ledger/accounts`: Search with filters + pagination.
 - `POST /ledger/checkout`: Process a multi-tender transaction.
-- `POST /ledger/flash-sale/redeem`: High-concurrency voucher redemption.
+- `POST /ledger/redeem`: Legacy points redemption (query params). It does not check the voucher or its
+  quota; use `POST /vouchers/{id}/redeem` instead.
 - `GET /ledger/transactions`: Paginated journal list (filters: `referenceType`, `accountId`, `from`, `to`).
 - `GET /ledger/transactions/{transactionId}`: Transaction detail with debit/credit entries.
 - `POST /ledger/transactions/{transactionId}/reverse`: Reversal/refund via compensating journal (ADMIN).
-- `GET /accounts/{accountId}/mutations`: Per-account audit history (paginated).
+- `GET /ledger/accounts/{accountId}/mutations`: Per-account audit history (paginated).
 - `POST /vouchers`, `GET /vouchers`, `GET /vouchers/{id}`, `PATCH /vouchers/{id}/status`, `POST /vouchers/{id}/redeem`.
 - `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`.
 - `POST /users`, `GET /users`, `GET /users/{id}`, `PATCH /users/{id}/status` (ADMIN).
@@ -33,6 +34,9 @@ All endpoints are prefixed with `/api/v1`.
 - Observability: `GET /actuator/health`, `/actuator/metrics`, `/actuator/prometheus`.
 - CORS: origin frontend diatur via `app.cors.allowed-origins`.
 
+Ownership: users without the `ADMIN` role can only use or read wallets whose `ownerId` equals
+their username (`403` otherwise). Account and transaction lists are limited to the same owner.
+
 ## 1b. Aturan Idempotency per Endpoint
 
 `X-Idempotency-Key` wajib pada semua mutasi data, **kecuali** endpoint auth
@@ -47,10 +51,10 @@ If a network timeout occurs, the mobile app can safely resend the exact same req
 Never parse random error strings again. Every error returns a consistent JSON:
 ```json
 {
-  "type": "[https://api.finledger.com/errors/insufficient-balance](https://api.finledger.com/errors/insufficient-balance)",
+  "type": "https://api.finledger.com/errors/insufficient-balance",
   "title": "Insufficient Balance",
-  "status": 422,
+  "status": 400,
   "detail": "Account A-Poin balance is 500, but transaction requires 1000.",
   "instance": "/api/v1/ledger/checkout",
-  "errorCode": "ERR_LEDGER_001"
+  "errorCode": "BALANCE_INSUFFICIENT"
 }

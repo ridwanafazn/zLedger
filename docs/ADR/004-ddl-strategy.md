@@ -1,6 +1,7 @@
 # ADR-004: DDL Strategy — `ddl-auto` vs Migrasi Versioned
 
-- **Status:** Accepted (dev/base = create-drop; prod = validate + Flyway rencana)
+- **Status:** Digantikan. Sejak Flyway dipasang, semua profil memakai `ddl-auto: validate` dan skema
+  dibuat oleh migrasi di `src/main/resources/db/migration`. Isi di bawah adalah keputusan awal.
 - **Tanggal:** 2026-10-29
 - **Konteks:** Aplikasi harus jalan di DB kosong tanpa skema manual, namun produksi butuh skema terkontrol.
 

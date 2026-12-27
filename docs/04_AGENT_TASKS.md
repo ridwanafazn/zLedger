@@ -35,5 +35,7 @@ You are a Principal Java Engineer. Read the current environment state carefully 
 - [x] Fase K: observability — Micrometer Prometheus (`/actuator/prometheus`), metrik bisnis,
       Prometheus + Grafana auto-provisioned (`observability/`).
 
+- [x] Fase L: deploy ke satu VPS (Docker Compose + Caddy, lihat `deploy/README.md`).
+
 ## 🔮 FUTURE SPRINT (Wait for explicit user permission)
-- [ ] Fase L: Cloud deployment.
+- [ ] Earn points sungguhan (jurnal `REWARD` lewat Kafka).

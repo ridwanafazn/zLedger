@@ -94,6 +94,8 @@ Origin yang diizinkan diatur dengan `CORS_ALLOWED_ORIGINS`
 
 ## 6. Checklist Integrasi FE
 
+Tanda centang berarti API-nya siap dipakai, bukan berarti layarnya sudah ada di kiosk.
+
 - [x] Login, refresh, logout, profil
 - [x] Balance & pencarian akun
 - [x] Pagination mutasi
@@ -105,4 +107,6 @@ Origin yang diizinkan diatur dengan `CORS_ALLOWED_ORIGINS`
 - [x] Error contract konsisten + correlation ID
 - [x] Registrasi & manajemen user penuh
 - [x] Voucher catalog/quota
-- [ ] Upload bukti bayar
+- [ ] Upload bukti bayar (API siap, belum ada layarnya)
+- [ ] Refresh token otomatis di kiosk (API siap)
+- [ ] Layar registrasi, manajemen user, dan reversal (API siap)

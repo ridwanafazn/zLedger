@@ -1,5 +1,9 @@
 # Build Manifest — FinLedger Engine
 
+> **Arsip Fase 1–7 (Oktober 2026).** Status terkini ada di
+> [`docs/07_PROGRESS_LOG.md`](docs/07_PROGRESS_LOG.md). Bagian status dan roadmap di bawah
+> mencatat rencana saat itu, bukan kondisi sekarang.
+
 Dokumen ini adalah bukti progresi pembangunan seluruh fasa yang telah diselesaikan.
 Setiap fail senarai di bawah telah dicipta dan disimpan di repositori.
 
@@ -10,11 +14,11 @@ Setiap fail senarai di bawah telah dicipta dan disimpan di repositori.
 ### Konfigurasi Projek
 | Fail | Keterangan |
 |------|------------|
-| `pom.xml` | Maven 3.10+, Java 25, Spring Boot 3.4, semua dependency (JPA, PostgreSQL, Redis, Redisson, Kafka, Lombok, springdoc-openapi, Actuator, JUnit 5, Mockito, Testcontainers) |
+| `pom.xml` | Maven 3.10+, Java 21, Spring Boot 3.4, semua dependency (JPA, PostgreSQL, Redis, Redisson, Kafka, Lombok, springdoc-openapi, Actuator, JUnit 5, Mockito, Testcontainers) |
 | `.env.example` | Template environment variable (DB, Redis, Kafka, Idempotency) |
 | `.gitignore` | Menjaga `.env`, `target/`, IDE files keluar dari Git |
-| `Dockerfile` | Multi-stage build (Maven 25 build + JRE runtime ringkas, non-root user, healthcheck) |
-| `docker-compose.yml` | PostgreSQL 16, Redis 7, Kafka 4 (KRaft) dengan healthcheck dan named volumes |
+| `Dockerfile` | Multi-stage build (Maven + Temurin 21 build, JRE runtime ringkas, non-root user, healthcheck) |
+| `docker-compose.yml` | PostgreSQL 16, Redis 7, Kafka 3.5 (KRaft) dengan healthcheck dan named volumes |
 | `src/main/resources/application.yml` | Konfigurasi dasar (datasource, JPA, Redis, Kafka, server, OpenAPI, Actuator, logging) |
 | `src/main/resources/application-dev.yml` | Profile development |
 | `src/main/resources/application-prod.yml` | Profile production |
@@ -201,7 +205,7 @@ zLedger/
 | 2 | Maven 3.10+ | ✅ | `pom.xml` |
 | 3 | Spring Web, Data JPA, Validation, AOP | ✅ | `pom.xml` |
 | 4 | PostgreSQL | ✅ | `application.yml`, `docker-compose.yml` |
-| 5 | Redis + Redisson (Distributed Lock) | ✅ | `pom.xml`, `application.yml`, `IdempotencyAspect` |
+| 5 | Redis + Redisson (klien Redis untuk idempotency; lock memakai PostgreSQL) | ✅ | `pom.xml`, `application.yml`, `IdempotencyAspect` |
 | 6 | Apache Kafka (Spring Kafka) | ✅ | `pom.xml`, `KafkaConfig`, `LoyaltyPointsProducer/Consumer` |
 | 7 | JUnit 5, Mockito, Testcontainers | ✅ | `pom.xml`, semua fail ujian |
 | 8 | Double-Entry Rule | ✅ | `LedgerServiceImpl` + `LedgerServiceImplTest` (DEBIT = CREDIT) |
@@ -242,7 +246,8 @@ Rujukan utama:
 
 | Dokumen | Isi |
 |---------|-----|
-| [`docs/API_SPEC.md`](docs/API_SPEC.md) | Spesifikasi API v1 lengkap: katalog endpoint, state machine, katalog error code, edge case, checklist FE |
+| [`docs/03_API_CONTRACTS.md`](docs/03_API_CONTRACTS.md) | Katalog endpoint API v1, aturan idempotency, kontrak error |
+| [`docs/06_FRONTEND_CONTRACT.md`](docs/06_FRONTEND_CONTRACT.md) | Kontrak dan checklist untuk frontend |
 | [`docs/BLOB_STORAGE_DECISION.md`](docs/BLOB_STORAGE_DECISION.md) | Keputusan blob storage (MinIO + S3-compatible), konfigurasi, alur presigned upload |
 | [`docs/ADR/001-pessimistic-locking.md`](docs/ADR/001-pessimistic-locking.md) | Alasan pessimistic write lock |
 | [`docs/ADR/002-idempotency-redis-aop.md`](docs/ADR/002-idempotency-redis-aop.md) | Idempotency AOP + Redis |
@@ -250,7 +255,7 @@ Rujukan utama:
 | [`docs/ADR/004-ddl-strategy.md`](docs/ADR/004-ddl-strategy.md) | Strategi DDL dev vs produksi |
 | [`docs/ADR/005-blob-storage.md`](docs/ADR/005-blob-storage.md) | Ringkasan keputusan blob storage |
 
-### Roadmap Endpoint (ringkas — detail di API_SPEC §6)
+### Roadmap Endpoint (ringkas)
 
 | Prioritas | Endpoint | Status |
 |-----------|----------|--------|
@@ -264,7 +269,7 @@ Rujukan utama:
 | P2 | Settlement & Reconciliation | ✅ Implemented (`/api/v1/settlements`, `/api/v1/reconciliation/runs`) |
 | P3 | Idempotency admin | ⏳ Planned |
 
-### Roadmap Hardening & Cloud (belum dikoding)
+### Roadmap Hardening & Cloud (rencana Oktober 2026)
 
 **Sprint 1 — Local Hardening**
 1. Flyway migration (ganti `ddl-auto` di prod)
@@ -296,16 +301,15 @@ Rujukan utama:
 
 ### 1. Lihat semua fail ujian (tanpa install apa-apa)
 ```powershell
-cd C:\Users\Ridwan\Git\zLedger
 tree /F /A src\test\java
 ```
 
-### 2. Jalankan unit test (setelah install Java 25 + Maven)
+### 2. Jalankan unit test (setelah install Java 21 + Maven)
 ```bash
 mvn test
 ```
 
-### 3. Jalankan integration test dengan Testcontainers (perlukan Docker)
+### 3. Jalankan integration test dengan Testcontainers (perlukan Docker dan Redis di port 6379)
 ```bash
 mvn verify
 ```

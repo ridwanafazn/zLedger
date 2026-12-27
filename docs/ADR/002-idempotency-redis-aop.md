@@ -15,7 +15,7 @@ Custom annotation `@Idempotent` + Spring AOP `IdempotencyAspect` menggunakan Red
 ## Konsekuensi
 - **Positif:** Retry aman, mencegah double deduction.
 - **Negatif:** Butuh Redis available; bila Redis down → fail-closed (tolak) demi keamanan finansial.
-- Key sama + body berbeda harus menghasilkan `409 IDEMPOTENCY_CONFLICT`, bukan diam-diam mengembalikan response lama.
+- Key sama + body berbeda menghasilkan `409 IDEMPOTENCY_REJECTED`, bukan diam-diam mengembalikan response lama.
 - Bila method gagal, key dihapus agar client dapat retry.
 
 ## Catatan Environment

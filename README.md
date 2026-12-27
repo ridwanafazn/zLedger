@@ -7,7 +7,7 @@
 [![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4-6DB33F?logo=spring-boot)](https://spring.io/projects/spring-boot)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis)](https://redis.io/)
-[![Apache Kafka](https://img.shields.io/badge/Kafka-4.x-231F2D?logo=apache-kafka)](https://kafka.apache.org/)
+[![Apache Kafka](https://img.shields.io/badge/Kafka-3.5-231F2D?logo=apache-kafka)](https://kafka.apache.org/)
 [![Maven](https://img.shields.io/badge/Maven-3.10+-C71A36?logo=apache-maven)](https://maven.apache.org/)
 [![CI](https://img.shields.io/github/actions/workflow/status/ridwanafazn/zLedger/ci.yml?label=CI)](https://github.com/ridwanafazn/zLedger/actions/workflows/ci.yml)
 [![Security Scan](https://img.shields.io/github/actions/workflow/status/ridwanafazn/zLedger/security-scan.yml?label=security)](https://github.com/ridwanafazn/zLedger/actions/workflows/security-scan.yml)
@@ -20,7 +20,7 @@ FinLedger Engine adalah backend ledger **double-entry** yang dirancang untuk mem
 
 1. **Multi-Tender Payment** — Pelanggan membayar item dengan campuran balans IDR dan A_Poin.
 2. **Flash Sale Redemption** — Tebasan voucher terbatas dengan A_Poin di bawah tekanan concurrency tinggi.
-3. **Earn Points (Asynchronous)** — A_Poin diberikan selepas transaksi melalui Apache Kafka tanpa memblokir aliran checkout utama.
+3. **Earn Points (Asynchronous) — dalam pengerjaan.** Jalur event sudah ada (outbox → Kafka → consumer), tetapi consumer baru menulis log; saldo A_Poin pelanggan belum bertambah.
 4. **Ledger Audit** — Sejarah imutabiliti semua pergerakan balans/poin (tidak ada DELETE/UPDATE pada entri ledger).
 5. **Merchant Settlement & Reconciliation** — Batch pendapatan merchant (gross − refund − fee), payout sebagai jurnal `SETTLEMENT`, plus rekonsiliasi saldo akun terhadap ledger.
 6. **Payment Proof Storage** — Unggah bukti bayar ke object storage (S3-compatible) dengan validasi magic bytes dan checksum SHA-256.
@@ -59,8 +59,9 @@ com.alfagift.finledger
 | Bahasa | Java | 21 LTS |
 | Framework | Spring Boot | 3.4 |
 | Database | PostgreSQL | 16 |
-| Cache / Lock | Redis + Redisson | 7 / 3.33 |
-| Message Broker | Apache Kafka | 4.x (KRaft) |
+| Idempotency / Token | Redis (klien Redisson) | 7 / 3.33 |
+| Locking | PostgreSQL row lock (`PESSIMISTIC_WRITE`) | — |
+| Message Broker | Apache Kafka (`cp-kafka` 7.5.0) | 3.5 (KRaft) |
 | API Docs | Springdoc OpenAPI | 2.7.0 |
 | Migrasi DB | Flyway | 10.17.1 |
 | Build | Maven | 3.10+ |
@@ -84,8 +85,8 @@ docker compose version
 ### 1. Clone repositori
 
 ```bash
-git clone https://github.com/ridwan/finledger-engine.git
-cd finledger-engine
+git clone https://github.com/ridwanafazn/zLedger.git
+cd zLedger
 ```
 
 ### 2. Siapkan environment
@@ -292,6 +293,8 @@ Mekanisme keamanan tambahan:
 mvn test
 
 # Integration test dengan Testcontainers (PostgreSQL) — butuh Docker
+# dan Redis di localhost:6379 (atau atur REDIS_HOST/REDIS_PORT)
+docker compose up -d redis
 mvn verify
 ```
 

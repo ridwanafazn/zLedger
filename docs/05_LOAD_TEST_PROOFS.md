@@ -11,7 +11,7 @@ Angka di bawah adalah hasil eksekusi nyata di mesin lokal, bukan estimasi.*
 | Aplikasi | Java 21 (Temurin), Spring Boot 3.4.0 |
 | Database | PostgreSQL 16 (container `finledger-postgres`) |
 | Redis | Redis 7 (container) |
-| Kafka | Kafka 3.8 KRaft (container) |
+| Kafka | Kafka 3.5 KRaft (container `cp-kafka` 7.5.0) |
 | Alat uji | `curl --parallel` (harness `loadtest/local-loadtest.ps1`) |
 | Tanggal | 10 November 2026 |
 
