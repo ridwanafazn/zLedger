@@ -47,7 +47,7 @@ masuknya. Halaman bukti menjalankan uji tagihan ganda, rebutan voucher, dan reko
 
 ## Gambar
 
-| File | Keterangan | Slot lama di Cloudinary |
+| File | Keterangan | Gambar lama yang digantikan |
 |---|---|---|
 | `zledger-cover.webp` | Rak belanja dan struk Kiosq, dengan teknologi yang dipakai | `zledger` |
 | `zledger-01-login.webp` | Halaman masuk dengan contoh jurnal dan tiga akun demo | `zledger-01-login` |
@@ -70,10 +70,11 @@ Foto produk: Open Food Facts, Open Beauty Facts (CC BY-SA), VinhNguyen.1257 lewa
 (CC BY-SA 4.0), dan satu foto domain publik. Rincian tautannya ada di README `finledger-pos`. Cantumkan
 kredit ini di halaman portofolio. Logo teknologi dari Simple Icons; merek milik pemiliknya masing-masing.
 
-## Sebelum ditayangkan
+## Penayangan
 
-Aplikasi publik dan repo GitHub masih versi lama. Terbitkan kode terbaru lebih dulu, supaya teks dan gambar
-di atas sesuai dengan yang dibuka pengunjung.
+Dipakai di https://ridwanafazn.my.id/projects/zledger sejak 27 Desember 2026. Di Cloudinary, gambarnya bernama
+`portfolio/zledger-v2-<nama>`, misalnya `zledger-v2-04-struk`. Gambar lama dibiarkan di sana untuk jaga-jaga.
+Isi halamannya ada di database situs portofolio, jadi perubahan teks di sini tidak otomatis tampil.
 
 ## Cara mengulang angkanya
 
