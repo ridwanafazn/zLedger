@@ -31,6 +31,8 @@ class JwtServiceTest {
         Claims claims = jwtService.parse(token);
 
         assertThat(claims.getSubject()).isEqualTo("admin");
+        assertThat(jwtService.issuedAtMillis(claims)).isBetween(
+                System.currentTimeMillis() - 5_000, System.currentTimeMillis());
         assertThat(jwtService.extractRoles(claims)).containsExactly("ADMIN");
         assertThat(jwtService.isValid(token)).isTrue();
     }

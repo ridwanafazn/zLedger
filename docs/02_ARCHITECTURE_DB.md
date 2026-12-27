@@ -56,6 +56,7 @@ User store for authentication (migration `V6`).
 - `email` (VARCHAR 255, UNIQUE, nullable)
 - `full_name` (VARCHAR 128, nullable)
 - `enabled` (BOOLEAN): disabling revokes refresh tokens and active access tokens (Redis).
+- `must_change_password` (BOOLEAN, V11): set by an admin reset; login is refused until the owner picks a new password.
 - `version` (BIGINT): JPA optimistic lock.
 
 ### Table: `app_user_roles`

@@ -137,6 +137,17 @@ class UserControllerTest {
     }
 
     @Test
+    @DisplayName("POST /users/{id}/password-reset mengembalikan password sementara")
+    void resetPassword_shouldReturnTemporaryPassword() throws Exception {
+        when(userService.resetPassword(USER_ID, "admin")).thenReturn(
+                new com.alfagift.finledger.dto.TemporaryPasswordResponse("merchant.baru", "abcd2345efgh"));
+
+        mockMvc.perform(post("/api/v1/users/{id}/password-reset", USER_ID).principal(admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.temporaryPassword").value("abcd2345efgh"));
+    }
+
+    @Test
     @DisplayName("PATCH /users/{id}/status harus meneruskan aktor dari token")
     void updateStatus_shouldPassActor() throws Exception {
         when(userService.updateStatus(USER_ID, false, "admin")).thenReturn(

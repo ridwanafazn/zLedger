@@ -261,14 +261,15 @@ class UserServiceImplTest {
         }
 
         @Test
-        @DisplayName("Mengaktifkan user harus membersihkan daftar cabut")
-        void enable_shouldClearRevocation() {
+        @DisplayName("Mengaktifkan user hanya mencabut token lama")
+        void enable_shouldRevokeOldTokensOnly() {
             user.setEnabled(false);
 
             var response = userService.updateStatus(USER_ID, true, "admin");
 
             assertThat(response.isEnabled()).isTrue();
-            verify(tokenRevocationService).clear("budi");
+            verify(tokenRevocationService).revokeIssuedBefore(org.mockito.ArgumentMatchers.eq("budi"), any());
+            verify(tokenRevocationService, never()).revoke(anyString());
             verify(refreshTokenService, never()).revokeAll(anyString());
         }
 
@@ -278,6 +279,25 @@ class UserServiceImplTest {
             assertThatThrownBy(() -> userService.updateStatus(USER_ID, false, "BUDI"))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("sendiri");
+        }
+
+        @Test
+        @DisplayName("Reset password memakai password acak, mencabut sesi, dan tidak berlaku untuk akun sendiri")
+        void resetPassword() {
+            when(passwordEncoder.encode(anyString())).thenReturn("hash-baru");
+
+            var first = userService.resetPassword(USER_ID, "admin");
+            var second = userService.resetPassword(USER_ID, "admin");
+
+            assertThat(first.temporaryPassword()).matches("[a-z2-9]{12}").isNotEqualTo(second.temporaryPassword());
+            assertThat(first.toString()).doesNotContain(first.temporaryPassword());
+            assertThat(user.isMustChangePassword()).isTrue();
+            assertThat(user.getPasswordHash()).isEqualTo("hash-baru");
+            verify(tokenRevocationService, times(2)).revoke("budi");
+            verify(refreshTokenService, times(2)).revokeAll("budi");
+
+            assertThatThrownBy(() -> userService.resetPassword(USER_ID, "BUDI"))
+                    .isInstanceOf(IllegalArgumentException.class);
         }
 
         @Test

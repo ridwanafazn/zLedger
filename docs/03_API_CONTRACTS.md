@@ -20,12 +20,20 @@ All endpoints are prefixed with `/api/v1`.
   Refunding a payment also revokes its points (`pointsRevoked`).
 - `GET /ledger/accounts/{accountId}/mutations`: Per-account audit history (paginated).
 - `POST /vouchers`, `GET /vouchers`, `GET /vouchers/{id}`, `PATCH /vouchers/{id}/status`, `POST /vouchers/{id}/redeem`.
-- `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`.
-- `POST /users`, `GET /users`, `GET /users/{id}`, `PATCH /users/{id}/status` (ADMIN).
+- `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `POST /auth/change-password`, `GET /auth/me`.
+- `POST /users`, `GET /users`, `GET /users/{id}`, `PATCH /users/{id}/status`,
+  `POST /users/{id}/password-reset` (ADMIN).
   Registrasi publik selalu membuat role CUSTOMER beserta dompet IDR dan A_POIN; role lain hanya lewat endpoint admin.
   User buatan admin juga mendapat dompet, kecuali role ADMIN. Username yang sudah memiliki dompet atau berawalan
   `system` ditolak `409`, baik saat registrasi maupun lewat endpoint admin.
-  Menonaktifkan user mencabut refresh token dan access token aktifnya.
+  Menonaktifkan user mencabut refresh token dan access token aktifnya. Token lama tetap mati setelah akun diaktifkan lagi.
+- `POST /users/{id}/password-reset` → `{ username, temporaryPassword }`. Password itu dibuat server, hanya dikirim
+  sekali, dan semua sesi user dicabut. Tidak idempoten: setiap panggilan membuat password sementara baru, karena
+  menyimpan jawabannya berarti menyimpan password. Akun sendiri ditolak `400`.
+- Login dengan password sementara yang benar → `403` `PASSWORD_CHANGE_REQUIRED` tanpa token.
+- `POST /auth/change-password` `{ username, currentPassword, newPassword }` → sesi baru, bentuknya sama dengan login.
+  Publik karena memeriksa password sekarang sendiri: salah atau akun nonaktif `401`, password baru sama dengan yang
+  lama `400`. Semua sesi lama dicabut.
 - Settlement (ADMIN): `GET /settlements/preview`, `POST /settlements`,
   `GET /settlements`, `GET /settlements/{id}`, `POST /settlements/{id}/pay`,
   `POST /settlements/{id}/cancel`. `periodEnd` harus sudah lewat minimal 60 detik, selain itu `400`.

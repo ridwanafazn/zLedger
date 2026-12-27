@@ -52,6 +52,10 @@ public class AppUser {
     @Builder.Default
     private boolean enabled = true;
 
+    /** Password sementara dari admin: belum bisa masuk sebelum pemilik akun menggantinya. */
+    @Column(name = "must_change_password", nullable = false)
+    private boolean mustChangePassword;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "app_user_roles", joinColumns = @JoinColumn(name = "user_id"))
     @Enumerated(EnumType.STRING)

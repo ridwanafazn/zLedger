@@ -151,6 +151,9 @@ class AuthIntegrationTest {
 
         assertThat(login(username, password).get("accessToken").asText()).isNotBlank();
 
+        // Token dari sebelum dinonaktifkan tidak hidup lagi
+        me(userAccess).andExpect(status().isUnauthorized());
+
         // 11. Admin dapat mencari user berdasarkan role
         mockMvc.perform(get("/api/v1/users")
                         .param("role", "CUSTOMER")
@@ -158,6 +161,85 @@ class AuthIntegrationTest {
                         .header("Authorization", "Bearer " + adminAccess))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].username").value(username));
+    }
+
+    @Test
+    @DisplayName("Password sementara hanya bisa dipakai membuat password baru, dan semua sesi lama mati")
+    void passwordResetAndChange() throws Exception {
+        String username = "lupa" + UUID.randomUUID().toString().substring(0, 8);
+        String userId = read(register(username).andExpect(status().isCreated()).andReturn()).get("id").asText();
+        JsonNode old = login(username, "rahasia123");
+        String admin = login("admin", "admin123").get("accessToken").asText();
+
+        String temporary = read(resetPassword(admin, userId).andExpect(status().isOk()).andReturn())
+                .get("temporaryPassword").asText();
+
+        me(old.get("accessToken").asText()).andExpect(status().isUnauthorized());
+        refresh(old.get("refreshToken").asText()).andExpect(status().isUnauthorized());
+        tryLogin(username, "rahasia123").andExpect(status().isUnauthorized());
+        tryLogin(username, temporary).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("PASSWORD_CHANGE_REQUIRED"))
+                .andExpect(jsonPath("$.accessToken").doesNotExist());
+
+        changePassword(username, "salah12345", "barubaru1").andExpect(status().isUnauthorized());
+        changePassword(username, temporary, "pendek").andExpect(status().isBadRequest());
+        changePassword(username, temporary, temporary).andExpect(status().isBadRequest());
+
+        // Sesi baru langsung berlaku walau semua token lama baru saja dicabut
+        JsonNode fresh = read(changePassword(username.toUpperCase(java.util.Locale.ROOT), temporary, "barubaru1")
+                .andExpect(status().isOk()).andReturn());
+        assertThat(fresh.get("username").asText()).isEqualTo(username);
+        me(fresh.get("accessToken").asText()).andExpect(status().isOk());
+        me(old.get("accessToken").asText()).andExpect(status().isUnauthorized());
+        tryLogin(username, temporary).andExpect(status().isUnauthorized());
+
+        // Ganti atas kemauan sendiri: perangkat lain keluar, sesi baru jalan
+        JsonNode other = login(username, "barubaru1");
+        JsonNode changed = read(changePassword(username, "barubaru1", "barubaru2")
+                .andExpect(status().isOk()).andReturn());
+        me(other.get("accessToken").asText()).andExpect(status().isUnauthorized());
+        refresh(other.get("refreshToken").asText()).andExpect(status().isUnauthorized());
+        me(changed.get("accessToken").asText()).andExpect(status().isOk());
+        refresh(changed.get("refreshToken").asText()).andExpect(status().isOk());
+
+        // Pelanggan tidak bisa me-reset siapa pun, dan akun nonaktif tidak bisa ganti password
+        resetPassword(changed.get("accessToken").asText(), userId).andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/v1/users/{id}/status", userId)
+                .header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":false}")).andExpect(status().isOk());
+        changePassword(username, "barubaru2", "barubaru3").andExpect(status().isUnauthorized());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions me(String token) throws Exception {
+        return mockMvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + token));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions refresh(String token) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/refresh")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refreshToken\":\"" + token + "\"}"));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions tryLogin(String username, String password)
+            throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"%s\",\"password\":\"%s\"}".formatted(username, password)));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions changePassword(
+            String username, String current, String next) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/change-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"%s\",\"currentPassword\":\"%s\",\"newPassword\":\"%s\"}"
+                        .formatted(username, current, next)));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions resetPassword(String token, String userId)
+            throws Exception {
+        return mockMvc.perform(post("/api/v1/users/{id}/password-reset", userId)
+                .header("Authorization", "Bearer " + token));
     }
 
     @Test

@@ -20,7 +20,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * <p>
  * Matriks otorisasi:
  * <ul>
- *   <li>Publik: login, register, refresh, logout, Swagger/OpenAPI, health/info,
+ *   <li>Publik: login, register, refresh, logout, ganti password (memeriksa password lama), Swagger/OpenAPI, health/info,
  *       dan {@code /actuator/prometheus} (scrape Prometheus; di produksi batasi lewat network policy)</li>
  *   <li>{@code /api/v1/users/**}: ADMIN</li>
  *   <li>{@code /api/v1/settlements/**} dan {@code /api/v1/reconciliation/**}: ADMIN</li>
@@ -45,6 +45,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/v1/auth/login", "/api/v1/auth/register",
                                 "/api/v1/auth/refresh", "/api/v1/auth/logout",
+                                "/api/v1/auth/change-password",
                                 "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",
                                 "/actuator/health", "/actuator/info", "/actuator/prometheus").permitAll()
                         .requestMatchers("/api/v1/users/**").hasRole("ADMIN")

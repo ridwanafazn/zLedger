@@ -202,6 +202,8 @@ Mekanisme keamanan tambahan:
 
 - Password di-hash **BCrypt**, tidak pernah dikembalikan API.
 - Refresh token **opaque + rotasi sekali pakai** di Redis.
+- Lupa password: admin membuat password sementara (`POST /users/{id}/password-reset`). Password itu tidak bisa
+  dipakai masuk, hanya untuk membuat password baru lewat `POST /auth/change-password`.
 - Menonaktifkan user (`PATCH /users/{id}/status`) mencabut **semua** refresh token
   dan menandai access token aktif sebagai dicabut (Redis), sehingga akses berhenti
   seketika — bukan menunggu JWT kedaluwarsa.
@@ -229,11 +231,13 @@ Mekanisme keamanan tambahan:
 | `POST` | `/api/v1/auth/login` | Login → access + refresh token | ✅ |
 | `POST` | `/api/v1/auth/refresh` | Rotasi refresh token | ✅ |
 | `POST` | `/api/v1/auth/logout` | Cabut refresh token | ✅ |
+| `POST` | `/api/v1/auth/change-password` | Ganti password (atau password sementara), sesi lama dicabut, sesi baru dikembalikan | ✅ |
 | `GET` | `/api/v1/auth/me` | Profil user dari database | ✅ |
 | `POST` | `/api/v1/users` | Buat user dengan role apa pun, beserta dompet kecuali ADMIN (ADMIN) | ✅ |
 | `GET` | `/api/v1/users` | Cari user (role/status/teks + pagination, ADMIN) | ✅ |
 | `GET` | `/api/v1/users/{userId}` | Detail user (ADMIN) | ✅ |
 | `PATCH` | `/api/v1/users/{userId}/status` | Aktifkan/nonaktifkan user (ADMIN) | ✅ |
+| `POST` | `/api/v1/users/{userId}/password-reset` | Buat password sementara, ditampilkan sekali (ADMIN) | ✅ |
 | `POST` | `/api/v1/vouchers` | Buat voucher (ADMIN) | ✅ |
 | `GET` | `/api/v1/vouchers` | Katalog voucher (filter + pagination) | ✅ |
 | `GET` | `/api/v1/vouchers/{voucherId}` | Detail voucher | ✅ |

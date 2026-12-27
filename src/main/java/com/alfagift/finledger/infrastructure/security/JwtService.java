@@ -21,6 +21,9 @@ import java.util.List;
 @Service
 public class JwtService {
 
+    /** Waktu terbit dalam milidetik; {@code iat} standar hanya sampai detik. */
+    private static final String ISSUED_AT_MS = "iat_ms";
+
     private final SecretKey signingKey;
     private final long expiryMinutes;
 
@@ -35,6 +38,7 @@ public class JwtService {
         return Jwts.builder()
                 .subject(username)
                 .claim("roles", roles)
+                .claim(ISSUED_AT_MS, now.toEpochMilli())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusSeconds(expirySeconds())))
                 .signWith(signingKey)
@@ -56,6 +60,12 @@ public class JwtService {
     public List<String> extractRoles(Claims claims) {
         Object roles = claims.get("roles");
         return roles instanceof List<?> list ? (List<String>) list : List.of();
+    }
+
+    public long issuedAtMillis(Claims claims) {
+        return claims.get(ISSUED_AT_MS) instanceof Number millis
+                ? millis.longValue()
+                : claims.getIssuedAt().getTime();
     }
 
     public boolean isValid(String token) {

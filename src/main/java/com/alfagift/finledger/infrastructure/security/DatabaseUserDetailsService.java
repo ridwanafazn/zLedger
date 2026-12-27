@@ -41,6 +41,7 @@ public class DatabaseUserDetailsService implements UserDetailsService {
                 .password(user.getPasswordHash())
                 .authorities(authorities)
                 .disabled(!user.isEnabled())
+                .credentialsExpired(user.isMustChangePassword())
                 .build();
     }
 }

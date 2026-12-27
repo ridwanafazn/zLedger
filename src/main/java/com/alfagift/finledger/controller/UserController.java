@@ -2,6 +2,7 @@ package com.alfagift.finledger.controller;
 
 import com.alfagift.finledger.domain.enums.UserRole;
 import com.alfagift.finledger.dto.PageResponse;
+import com.alfagift.finledger.dto.TemporaryPasswordResponse;
 import com.alfagift.finledger.dto.UserCreateRequest;
 import com.alfagift.finledger.dto.UserResponse;
 import com.alfagift.finledger.dto.UserStatusRequest;
@@ -80,6 +81,23 @@ public class UserController {
 
         return ResponseEntity.ok(
                 userService.updateStatus(userId, request.getEnabled(), authentication.getName()));
+    }
+
+    @PostMapping("/{userId}/password-reset")
+    @Operation(summary = "Reset password",
+            description = "Membuat password sementara yang hanya ditampilkan sekali dan mencabut semua sesi user. " +
+                    "User harus membuat password baru sebelum bisa masuk. Tidak idempoten: setiap panggilan " +
+                    "menghasilkan password sementara baru.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Password sementara dibuat"),
+            @ApiResponse(responseCode = "400", description = "Admin mencoba me-reset akunnya sendiri"),
+            @ApiResponse(responseCode = "404", description = "User tidak ditemukan")
+    })
+    public ResponseEntity<TemporaryPasswordResponse> resetPassword(
+            @PathVariable UUID userId,
+            @Parameter(hidden = true) Authentication authentication) {
+
+        return ResponseEntity.ok(userService.resetPassword(userId, authentication.getName()));
     }
 
     private UserRole parseRole(String raw) {

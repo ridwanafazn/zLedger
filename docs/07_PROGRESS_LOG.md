@@ -46,7 +46,7 @@
 | Kafka | Transactional Outbox + relay terjadwal | Tidak ada event hilang saat commit |
 | Auth | JWT HS256 + refresh token opaque di Redis (rotasi) | Stateless + revokasi |
 | User store | Tabel `app_users` + `app_user_roles`, BCrypt; seed konfigurasi hanya saat user belum ada | Registrasi nyata & audit; kredensial demo tetap jalan |
-| Revokasi akses | Redis `finledger:auth:revoked:{username}` + `revokeAll` refresh token | Disable user berlaku seketika, tanpa menunggu JWT kedaluwarsa |
+| Revokasi akses | Redis `finledger:auth:revoked:{username}` + `revokeAll` refresh token | Disable user berlaku seketika, tanpa menunggu JWT kedaluwarsa. Setelah ganti password hanya token yang terbit sebelumnya yang ditolak |
 | Registrasi publik | Role dikunci `CUSTOMER`; MERCHANT/ADMIN hanya lewat admin | Mencegah privilege escalation |
 | Error | RFC 7807 `application/problem+json` | Kontrak FE konsisten |
 | Reversal | Jurnal `REFUND` kompensasi, bukan UPDATE/DELETE | Immutability audit trail |
@@ -78,8 +78,9 @@
 2. `POST /ledger/redeem` (legacy, kini khusus ADMIN) tidak mengecek voucher maupun kuota, dan idempotency-nya
    hanya efektif bila klien mengirim header.
 3. SpotBugs report-only (belum fail build).
-4. Belum ada endpoint ganti password/reset password (registrasi & admin create sudah ada).
-5. JWT tidak membawa `jti`; revokasi berbasis username (cukup untuk skala portofolio).
+4. Reset password hanya lewat admin (belum ada email). Password sementara tidak punya masa berlaku, dan belum ada
+   batas percobaan untuk login maupun ganti password.
+5. JWT tidak membawa `jti`; revokasi berbasis username dan waktu terbit, jadi satu perangkat tidak bisa dicabut sendiri (cukup untuk skala portofolio).
 6. Batch yang dibayar sebelum Fase R tidak punya jurnal fee; fee-nya masih di saldo merchant.
    Refund setelah periode ditutup membuat payout batch itu ditolak; batalkan lalu hitung ulang sampai setelah
    refund, dan batch baru bisa langsung dibayar. Payout baru perlu menunggu penjualan berikutnya bila refund lebih
@@ -99,7 +100,8 @@
 13. `merchantId` checkout tidak divalidasi: membayar ke username yang belum punya dompet membuat akun
     REVENUE atas nama itu, dan pemiliknya tidak bisa berbelanja dari akun tersebut.
 14. Password akun `admin` demo sengaja publik. Siapa pun yang masuk dengannya bisa mengembalikan uang, menonaktifkan
-    akun demo, atau membuat admin baru. Putuskan batasannya sebelum versi ini ditayangkan.
+    akun demo, membuat admin baru, mengganti password `admin` sehingga pemiliknya terkunci, atau me-reset akun demo
+    sehingga tombol masuk demo berhenti berfungsi (seed tidak memulihkan password). Putuskan batasannya sebelum versi ini ditayangkan.
 
 ## Riwayat Perubahan
 
@@ -127,6 +129,7 @@
 | 2026-12-27 | Fase Q: registrasi membuat dompet beserta saldo awal demo dalam satu transaksi; settlement menolak periode yang belum lewat 60 detik (pembayaran yang tersimpan setelah batch dibuat dulu bisa terlewat selamanya); kiosk punya logo baru, splash, layar `/daftar` dan `/settlement`. Akun demo `customer` dan `merchant` mendapat dompet saat start, dan `settlement-smoke.ps1` disesuaikan (16/16 lulus) |
 | 2026-12-27 | Fase R: fee settlement dicatat sebagai pendapatan (`system-fee`) dalam jurnal payout yang sama, sehingga saldo merchant habis setelah dibayar; smoke 17/17 lulus |
 | 2026-12-27 | Fase S: kiosk punya layar `/pengembalian` dan `/pengguna`; daftar transaksi memuat `payerId` dan `reversedById` serta filter `ownerId` untuk admin; user buatan admin mendapat dompet dan tidak bisa mengambil alih dompet yang sudah ada; payout yang tertahan karena refund bisa diselesaikan dengan hitung ulang (ada test-nya) |
+| 2026-12-27 | Fase T: reset password oleh admin dan ganti password oleh pemilik akun (V11 `must_change_password`), dengan layarnya di kiosk; revokasi memakai waktu terbit token, sehingga token lama tidak hidup lagi saat akun diaktifkan kembali |
 
 ## Catatan CI
 
@@ -137,7 +140,7 @@
   (`SPRING_PROFILES_ACTIVE=dev` dipakai CI), sehingga `/actuator/prometheus` → 500.
   Diperbaiki di `e26fc9c` dan dijaga oleh regression test.
 - `ci.yml` (setiap push): unit + integration + SpotBugs + JaCoCo. Target < 5 menit.
-- Uji lokal terakhir: **214 unit + 36 integration**, cakupan instruksi 85%, baris 87%, cabang 65%.
+- Uji lokal terakhir: **216 unit + 37 integration**, cakupan instruksi 85%, baris 87%, cabang 66%.
   Integration test presigned upload memakai container `adobe/s3mock:3.5.2`, sehingga
   jalur S3 nyata ikut diuji di CI.
 - `security-scan.yml` (mingguan/manual/perubahan `pom.xml`): OWASP Dependency-Check.

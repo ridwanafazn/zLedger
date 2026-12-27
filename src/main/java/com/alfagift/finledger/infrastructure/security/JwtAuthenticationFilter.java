@@ -45,7 +45,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String token = header.substring(BEARER_PREFIX.length()).trim();
             try {
                 Claims claims = jwtService.parse(token);
-                if (tokenRevocationService.isRevoked(claims.getSubject())) {
+                if (tokenRevocationService.isRevoked(claims.getSubject(), jwtService.issuedAtMillis(claims))) {
                     throw new IllegalStateException("Token telah dicabut");
                 }
                 List<SimpleGrantedAuthority> authorities = jwtService.extractRoles(claims).stream()

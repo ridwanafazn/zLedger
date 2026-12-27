@@ -1,5 +1,6 @@
 package com.alfagift.finledger.infrastructure.exception;
 
+import com.alfagift.finledger.infrastructure.PasswordChangeRequiredException;
 import com.alfagift.finledger.infrastructure.IdempotencyRejectedException;
 import com.alfagift.finledger.infrastructure.InsufficientBalanceException;
 import com.alfagift.finledger.infrastructure.ResourceConflictException;
@@ -67,6 +68,13 @@ public class GlobalExceptionHandler {
             IdempotencyRejectedException ex, WebRequest request) {
         return build(HttpStatus.CONFLICT, "Idempotency Conflict",
                 ApiErrorCodes.IDEMPOTENCY_REJECTED, ex.getReason(), null, request);
+    }
+
+    @ExceptionHandler(PasswordChangeRequiredException.class)
+    public ResponseEntity<ProblemDetailResponse> handlePasswordChangeRequired(
+            PasswordChangeRequiredException ex, WebRequest request) {
+        return build(HttpStatus.FORBIDDEN, "Password Change Required",
+                ApiErrorCodes.PASSWORD_CHANGE_REQUIRED, ex.getReason(), null, request);
     }
 
     @ExceptionHandler(ResourceConflictException.class)

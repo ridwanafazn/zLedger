@@ -7,6 +7,7 @@ import com.alfagift.finledger.domain.enums.Currency;
 import com.alfagift.finledger.domain.enums.UserRole;
 import com.alfagift.finledger.dto.PageResponse;
 import com.alfagift.finledger.dto.RegisterRequest;
+import com.alfagift.finledger.dto.TemporaryPasswordResponse;
 import com.alfagift.finledger.dto.UserCreateRequest;
 import com.alfagift.finledger.dto.UserResponse;
 import com.alfagift.finledger.infrastructure.DuplicateUserException;
@@ -26,16 +27,21 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.security.SecureRandom;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Implementasi {@link UserService}.
@@ -44,6 +50,11 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Slf4j
 public class UserServiceImpl implements UserService {
+
+    /** Tanpa huruf dan angka yang mirip (0/o, 1/i/l), karena password sementara dibacakan atau diketik ulang. */
+    private static final String TEMPORARY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+    private static final int TEMPORARY_LENGTH = 12;
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final AppUserRepository appUserRepository;
     private final AccountRepository accountRepository;
@@ -174,7 +185,8 @@ public class UserServiceImpl implements UserService {
         AppUser saved = appUserRepository.save(user);
 
         if (enabled) {
-            tokenRevocationService.clear(saved.getUsername());
+            // Token dari sebelum akun dinonaktifkan tetap mati; login baru langsung berlaku.
+            tokenRevocationService.revokeIssuedBefore(saved.getUsername(), Instant.now());
             log.info("User {} diaktifkan oleh {}", saved.getUsername(), actorUsername);
         } else {
             // Cabut semua jalur akses: refresh token + access token yang masih hidup
@@ -183,6 +195,46 @@ public class UserServiceImpl implements UserService {
             log.info("User {} dinonaktifkan oleh {} (token dicabut)", saved.getUsername(), actorUsername);
         }
 
+        return toResponse(saved);
+    }
+
+    // Sengaja tanpa @Transactional: token dicabut setelah password baru benar-benar tersimpan, supaya tidak
+    // ada login dengan password lama di antaranya. Juga tanpa @Idempotent, karena jawabannya akan tersimpan
+    // di Redis; bila jawaban hilang, admin cukup reset lagi.
+    @Override
+    public TemporaryPasswordResponse resetPassword(UUID userId, String actorUsername) {
+        AppUser user = appUserRepository.findById(userId)
+                .orElseThrow(() -> new EntityNotFoundException("User tidak ditemukan: " + userId));
+        if (user.getUsername().equals(normalizeUsername(actorUsername))) {
+            throw new IllegalArgumentException("Password akun sendiri diganti lewat halaman Akun");
+        }
+
+        String temporaryPassword = RANDOM.ints(TEMPORARY_LENGTH, 0, TEMPORARY_ALPHABET.length())
+                .mapToObj(index -> String.valueOf(TEMPORARY_ALPHABET.charAt(index)))
+                .collect(Collectors.joining());
+        user.setPasswordHash(passwordEncoder.encode(temporaryPassword));
+        user.setMustChangePassword(true);
+        appUserRepository.save(user);
+
+        tokenRevocationService.revoke(user.getUsername());
+        refreshTokenService.revokeAll(user.getUsername());
+        log.info("Password {} di-reset oleh {} (token dicabut)", user.getUsername(), actorUsername);
+        return new TemporaryPasswordResponse(user.getUsername(), temporaryPassword);
+    }
+
+    @Override
+    public UserResponse changePassword(String username, String newPassword) {
+        AppUser user = appUserRepository.findByUsername(normalizeUsername(username))
+                .filter(AppUser::isEnabled)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Akun tidak tersedia"));
+
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setMustChangePassword(false);
+        AppUser saved = appUserRepository.save(user);
+
+        tokenRevocationService.revokeIssuedBefore(saved.getUsername(), Instant.now());
+        refreshTokenService.revokeAll(saved.getUsername());
+        log.info("Password {} diganti oleh pemiliknya (sesi lama dicabut)", saved.getUsername());
         return toResponse(saved);
     }
 

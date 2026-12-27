@@ -10,6 +10,7 @@ POST /api/v1/auth/register   → 201 { id, username, email, fullName, roles, ena
 POST /api/v1/auth/login      → { accessToken, refreshToken, expiresInSeconds, roles }
 POST /api/v1/auth/refresh    → { accessToken, refreshToken }  (rotasi, sekali pakai)
 POST /api/v1/auth/logout     → 204 (refresh token dicabut)
+POST /api/v1/auth/change-password → sama dengan login (403 PASSWORD_CHANGE_REQUIRED saat login = arahkan ke sini)
 GET  /api/v1/auth/me         → { id, username, email, fullName, roles, enabled }
 ```
 
@@ -31,6 +32,7 @@ Aturan untuk frontend:
 |---|---|
 | Registrasi | `POST /auth/register` |
 | Login | `POST /auth/login` |
+| Ganti password | `POST /auth/change-password` |
 | Profil | `GET /auth/me` |
 | Dashboard saldo | `GET /accounts/{id}/balance`, `GET /accounts?ownerId=` |
 | Riwayat mutasi (infinite scroll) | `GET /accounts/{id}/mutations?page=&size=` |
@@ -40,7 +42,7 @@ Aturan untuk frontend:
 | Redeem voucher | `POST /vouchers/{voucherId}/redeem` |
 | Ajukan refund (admin) | `POST /transactions/{id}/reverse` |
 | Manajemen akun (admin) | `POST /accounts`, `PATCH /accounts/{id}/status` |
-| Manajemen user (admin) | `POST /users`, `GET /users`, `PATCH /users/{id}/status` |
+| Manajemen user (admin) | `POST /users`, `GET /users`, `PATCH /users/{id}/status`, `POST /users/{id}/password-reset` |
 | Settlement merchant (admin) | `GET /settlements/preview`, `POST /settlements`, `POST /settlements/{id}/pay` |
 | Rekonsiliasi (admin) | `POST /reconciliation/runs`, `GET /reconciliation/runs/{id}` |
 | Bukti bayar | `POST /payment-proofs` (multipart), `POST /payment-proofs/presign`, `GET /payment-proofs/{id}/content` |
