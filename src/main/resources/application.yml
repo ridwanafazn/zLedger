@@ -102,6 +102,7 @@ app:
   outbox:
     poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:2000}
     max-attempts: ${OUTBOX_MAX_ATTEMPTS:5}
+    requeue-interval-ms: ${OUTBOX_REQUEUE_INTERVAL_MS:300000}
   settlement:
     # Fee merchant default per batch settlement (persen). Bisa dioverride per request.
     fee-percent: ${SETTLEMENT_FEE_PERCENT:1.0}

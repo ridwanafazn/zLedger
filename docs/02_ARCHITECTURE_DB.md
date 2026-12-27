@@ -25,6 +25,20 @@ The header for a business event (e.g., "Checkout #123").
 - `idempotency_key` (VARCHAR 255, UNIQUE): Redis-backed lock prevents duplicates.
 - `reference_type` (ENUM): PAYMENT, REDEMPTION, REFUND, REWARD, SETTLEMENT.
 
+System-generated keys use the prefixes `REWARD-`, `REVERSAL-` and `VOUCHER-`; checkout rejects them from clients.
+
+**Earn points.** `floor(IDR tender / 1000)` points per payment.
+1. Checkout writes a `POINTS_AWARDED` event to the outbox in the same transaction.
+2. The relay publishes it to Kafka. After 5 failures the event becomes `FAILED` and is retried every 5 minutes.
+3. The consumer locks the payment journal, recomputes the points from its ledger entries and posts a
+   `REWARD` journal (DEBIT promo pool `system`, CREDIT customer) keyed `REWARD-<paymentId>`, so
+   duplicate events credit once.
+4. Reversing a payment also reverses its reward in the same transaction. If the points were already
+   spent, the points balance goes negative. A payment refunded before step 3 never earns points.
+
+Checkout only moves money from `LIABILITY` (customer) to `REVENUE` (merchant) accounts, so two
+wallets cannot pay each other back and forth to mint points.
+
 ### Table: `ledger_entries`
 The immutable movements (Debits/Credits). 
 *Rule: Total DEBIT must exactly equal Total CREDIT per transaction.*

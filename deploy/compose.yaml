@@ -9,8 +9,8 @@
 # aplikasi hanya terjangkau dari jaringan internal compose.
 #
 # Kafka bersifat opsional lewat profil "kafka" (lihat COMPOSE_PROFILES di .env).
-# Tanpa Kafka, checkout tetap sukses; event "poin diberikan" di outbox menumpuk
-# (PENDING lalu FAILED) dan akan terlihat di tab System Proof Center.
+# Tanpa Kafka, checkout tetap sukses tetapi A-Poin tidak masuk; event menumpuk di outbox
+# (PENDING lalu FAILED, dikirim ulang berkala) dan akan terlihat di tab System Proof Center.
 # ============================================================================
 name: zledger
 

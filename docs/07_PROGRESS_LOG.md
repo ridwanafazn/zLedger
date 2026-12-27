@@ -11,7 +11,8 @@
 4. Login: `POST /api/v1/auth/login` (`admin/admin123`).
 5. Registrasi user baru: `POST /api/v1/auth/register`.
 6. Jalankan test: `mvn test` (unit, tanpa Docker) / `mvn verify` (butuh Docker dan Redis di
-   `localhost:6379`; hanya `AuthIntegrationTest` yang menyalakan Redis sendiri).
+   `localhost:6379`; hanya `AuthIntegrationTest` dan `RewardIntegrationTest` yang
+   menyalakan Redis sendiri).
 7. Cek status fase di tabel bawah; lanjutkan dari fase berstatus 🚧.
 
 ## Status Fase
@@ -32,7 +33,7 @@
 | K | Observability (Prometheus/Grafana) | ✅ | commit Fase J+K |
 | L | Deploy ke satu VPS (Docker Compose + Caddy) | ✅ | `7fb96bc`…`4527986` |
 | M | Kepemilikan dompet + validasi poin | ✅ di branch `fix/wallet-ownership`, belum di-deploy | `3fbb380` |
-| N | Earn points sungguhan (jurnal `REWARD`) | 🚧 berikutnya | — |
+| N | Earn points sungguhan (jurnal `REWARD`) | ✅ di branch `feat/earn-points`, belum di-deploy | commit Fase N |
 
 ## Keputusan Teknis Penting
 
@@ -71,9 +72,9 @@
 
 ## Known Issues / Utang Teknis
 
-1. Earn points belum nyata: event `POINTS_AWARDED` berisi jumlah poin yang **dibelanjakan**,
-   dan `LoyaltyPointsConsumer` hanya menulis log. Saldo tidak bertambah.
-2. `POST /ledger/redeem` (legacy) tidak mengecek voucher maupun kuota, dan idempotency-nya
+1. Saldo A_POIN bisa negatif bila pembayaran di-refund setelah poinnya terpakai (disengaja);
+   poin berikutnya menutupnya lebih dulu.
+2. `POST /ledger/redeem` (legacy, kini khusus ADMIN) tidak mengecek voucher maupun kuota, dan idempotency-nya
    hanya efektif bila klien mengirim header.
 3. SpotBugs report-only (belum fail build).
 4. Belum ada endpoint ganti password/reset password (registrasi & admin create sudah ada).
@@ -110,6 +111,7 @@
 
 | 2026-12-08 | Fase L: stack Docker Compose + Caddy untuk satu VPS |
 | 2026-12-27 | Fase M: non-admin hanya bisa memakai dompet miliknya, poin ≤ 0 ditolak, username pemilik dompet tidak bisa didaftarkan; dokumen diselaraskan dengan kode |
+| 2026-12-27 | Fase N: earn points 1 per Rp1.000 IDR (outbox → Kafka → jurnal `REWARD`), penarikan poin saat refund, event `FAILED` dikirim ulang, checkout hanya pelanggan → merchant, `/ledger/redeem` khusus ADMIN |
 
 ## Catatan CI
 
@@ -120,7 +122,7 @@
   (`SPRING_PROFILES_ACTIVE=dev` dipakai CI), sehingga `/actuator/prometheus` → 500.
   Diperbaiki di `e26fc9c` dan dijaga oleh regression test.
 - `ci.yml` (setiap push): unit + integration + SpotBugs + JaCoCo. Target < 5 menit.
-- Uji lokal terakhir: **202 unit + 17 integration**, JaCoCo gate 50% terpenuhi.
+- Uji lokal terakhir: **204 unit + 25 integration**, JaCoCo gate 50% terpenuhi.
   Integration test presigned upload memakai container `adobe/s3mock:3.5.2`, sehingga
   jalur S3 nyata ikut diuji di CI.
 - `security-scan.yml` (mingguan/manual/perubahan `pom.xml`): OWASP Dependency-Check.

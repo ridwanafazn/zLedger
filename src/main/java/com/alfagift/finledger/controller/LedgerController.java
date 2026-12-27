@@ -100,7 +100,8 @@ public class LedgerController {
      */
     @Operation(
             summary = "Tebasan flash sale",
-            description = "Tebaskan voucher terbatas menggunakan A_Poin dengan kunci idempotency."
+            description = "Khusus ADMIN. Memotong A_Poin tanpa mengecek voucher atau kuota; "
+                    + "pelanggan memakai POST /api/v1/vouchers/{id}/redeem."
     )
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Tebasan berhasil",

@@ -65,8 +65,10 @@ public class SecurityConfig {
                         .hasAnyRole("CUSTOMER", "MERCHANT", "ADMIN")
                         .requestMatchers("/api/v1/payment-proofs/retention/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/payment-proofs/*").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/v1/ledger/checkout", "/api/v1/ledger/redeem")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/ledger/checkout")
                         .hasAnyRole("CUSTOMER", "MERCHANT", "ADMIN")
+                        // Tidak mengecek voucher/kuota; pelanggan memakai /vouchers/{id}/redeem
+                        .requestMatchers(HttpMethod.POST, "/api/v1/ledger/redeem").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(problemWriter)

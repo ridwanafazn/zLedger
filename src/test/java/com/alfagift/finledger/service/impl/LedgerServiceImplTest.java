@@ -50,7 +50,7 @@ import static org.mockito.Mockito.*;
  * <ul>
  *   <li>Test Case 1: Transaksi double-entry berjaya (DEBIT = CREDIT)</li>
  *   <li>Test Case 2: Insufficient balance melempar exception</li>
- *   <li>Pengiriman Kafka event ketika A_POIN terlibat</li>
+ *   <li>Pendaftaran event poin untuk bagian yang dibayar dengan IDR</li>
  *   <li>Integritas balans setelah transaksi</li>
  *   <li>Referensi transaksi dan idempotency key tersimpan dengan betul</li>
  * </ul>
@@ -184,13 +184,21 @@ class LedgerServiceImplTest {
         assertThat(totalDebit).isEqualByComparingTo(totalCredit);
         assertThat(totalDebit).isEqualByComparingTo(new BigDecimal("50000.00"));
 
-        // Then - Kafka NOT called (no A_POIN involved)
-        verify(outboxService, never()).enqueue(anyString(), anyString(), anyString(), any());
+        // Then - Rp50.000 IDR menghasilkan 50 poin, didaftarkan ke outbox (bukan langsung ke Kafka)
+        assertThat(response.getPointsEarned()).isEqualByComparingTo("50");
+        ArgumentCaptor<PointsAwardedEvent> eventCaptor = ArgumentCaptor.forClass(PointsAwardedEvent.class);
+        verify(outboxService, times(1)).enqueue(
+                eq("JOURNAL_TRANSACTION"), anyString(), eq("POINTS_AWARDED"), eventCaptor.capture());
+        PointsAwardedEvent event = eventCaptor.getValue();
+        assertThat(event.getOwnerId()).isEqualTo("cust-001");
+        assertThat(event.getCurrency()).isEqualTo(Currency.A_POIN);
+        assertThat(event.getAmount()).isEqualByComparingTo("50");
+        assertThat(event.getTransactionId()).isEqualTo(response.getTransactionId().toString());
     }
 
     @Test
-    @DisplayName("Harus kirim Kafka event ketika A_POIN terlibat dalam tender")
-    void processMultiTenderPayment_shouldSendKafkaEventWhenAPointInvolved() {
+    @DisplayName("Pembayaran penuh dengan A_POIN tidak menghasilkan poin")
+    void processMultiTenderPayment_shouldNotEarnPointsFromPointTender() {
         // Given
         CheckoutRequest apoinRequest = CheckoutRequest.builder()
                 .ownerId("cust-001")
@@ -241,15 +249,33 @@ class LedgerServiceImplTest {
         // Then
         assertThat(response.getStatus()).isEqualTo("SUCCESS");
 
-        // Event harus didaftarkan ke outbox (bukan langsung ke Kafka)
-        ArgumentCaptor<PointsAwardedEvent> eventCaptor = ArgumentCaptor.forClass(PointsAwardedEvent.class);
-        verify(outboxService, times(1)).enqueue(
-                eq("JOURNAL_TRANSACTION"), anyString(), eq("POINTS_AWARDED"), eventCaptor.capture());
-        PointsAwardedEvent event = eventCaptor.getValue();
-        assertThat(event.getOwnerId()).isEqualTo("cust-001");
-        assertThat(event.getCurrency()).isEqualTo(Currency.A_POIN);
-        assertThat(event.getAmount()).isEqualByComparingTo(new BigDecimal("30000.00"));
-        assertThat(event.getTransactionId()).isEqualTo(response.getTransactionId().toString());
+        assertThat(response.getPointsEarned()).isEqualByComparingTo("0");
+        verify(outboxService, never()).enqueue(anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("Checkout ke dompet pelanggan lain ditolak agar poin tidak bisa dicetak bolak-balik")
+    void processMultiTenderPayment_toCustomerWallet_shouldBeRejected() {
+        merchantAccount.setAccountType(AccountType.LIABILITY);
+        when(accountRepository.findAccountByOwnerIdAndCurrencyCustom("cust-001", Currency.IDR))
+                .thenReturn(Optional.of(customerAccount));
+        when(accountRepository.findAccountByOwnerIdAndCurrencyCustom("merch-001", Currency.IDR))
+                .thenReturn(Optional.of(merchantAccount));
+
+        assertThatThrownBy(() -> ledgerService.processMultiTenderPayment(request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("akun merchant");
+        verify(journalTransactionRepository, never()).save(any(JournalTransaction.class));
+    }
+
+    @Test
+    @DisplayName("Klien tidak boleh memakai awalan kunci jurnal milik sistem")
+    void processMultiTenderPayment_reservedKey_shouldBeRejected() {
+        request.setIdempotencyKey("REWARD-" + UUID.randomUUID());
+
+        assertThatThrownBy(() -> ledgerService.processMultiTenderPayment(request))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("dicadangkan");
     }
 
     @Test
@@ -323,6 +349,7 @@ class LedgerServiceImplTest {
                 .containsEntry(Currency.IDR, new BigDecimal("20000.00"))
                 .containsEntry(Currency.A_POIN, new BigDecimal("80000.00"));
         assertThat(response.getBalanceRemaining()).isEqualByComparingTo("20000.00");
+        assertThat(response.getPointsEarned()).isEqualByComparingTo("80");
 
         // Then - 4 entri: 2 DEBIT + 2 CREDIT, total seimbang
         JournalTransaction captured = captureJournalTransaction();
@@ -340,11 +367,11 @@ class LedgerServiceImplTest {
         assertThat(totalDebit).isEqualByComparingTo("100000.00");
         assertThat(totalCredit).isEqualByComparingTo("100000.00");
 
-        // Then - event A_POIN memakai nominal tender A_POIN, bukan total
+        // Then - poin dihitung dari bagian IDR saja, bukan dari total
         ArgumentCaptor<PointsAwardedEvent> eventCaptor = ArgumentCaptor.forClass(PointsAwardedEvent.class);
         verify(outboxService).enqueue(
                 eq("JOURNAL_TRANSACTION"), anyString(), eq("POINTS_AWARDED"), eventCaptor.capture());
-        assertThat(eventCaptor.getValue().getAmount()).isEqualByComparingTo("20000.00");
+        assertThat(eventCaptor.getValue().getAmount()).isEqualByComparingTo("80");
     }
 
     @Test
@@ -505,7 +532,11 @@ class LedgerServiceImplTest {
         when(accountRepository.findAccountByOwnerIdAndCurrencyCustom("merch-001", Currency.IDR))
                 .thenReturn(Optional.of(merchantAccount));
         when(journalTransactionRepository.save(any(JournalTransaction.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+                .thenAnswer(invocation -> {
+                    JournalTransaction jt = invocation.getArgument(0);
+                    jt.setId(UUID.randomUUID());
+                    return jt;
+                });
         when(accountRepository.save(any(Account.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -708,7 +739,7 @@ class LedgerServiceImplTest {
                 .id(UUID.randomUUID()).journalTransaction(original).account(merchantAccount)
                 .entryType(EntryType.CREDIT).amount(new BigDecimal("50000.00")).build();
 
-        when(journalTransactionRepository.findById(transactionId)).thenReturn(Optional.of(original));
+        when(journalTransactionRepository.findByIdForUpdate(transactionId)).thenReturn(Optional.of(original));
         when(journalTransactionRepository.existsByReversalOfId(transactionId)).thenReturn(false);
         when(ledgerEntryRepository.findByJournalTransactionId(transactionId))
                 .thenReturn(List.of(debit, credit));
@@ -747,7 +778,7 @@ class LedgerServiceImplTest {
                 .referenceType(ReferenceType.PAYMENT)
                 .build();
 
-        when(journalTransactionRepository.findById(transactionId)).thenReturn(Optional.of(original));
+        when(journalTransactionRepository.findByIdForUpdate(transactionId)).thenReturn(Optional.of(original));
         when(journalTransactionRepository.existsByReversalOfId(transactionId)).thenReturn(true);
 
         assertThatThrownBy(() -> ledgerService.reverseTransaction(transactionId, "dobel"))
@@ -766,7 +797,7 @@ class LedgerServiceImplTest {
                 .referenceType(ReferenceType.REFUND)
                 .build();
 
-        when(journalTransactionRepository.findById(transactionId)).thenReturn(Optional.of(refund));
+        when(journalTransactionRepository.findByIdForUpdate(transactionId)).thenReturn(Optional.of(refund));
 
         assertThatThrownBy(() -> ledgerService.reverseTransaction(transactionId, "salah"))
                 .isInstanceOf(IllegalArgumentException.class)

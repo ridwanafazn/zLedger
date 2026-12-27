@@ -23,6 +23,8 @@ public class ReversalResponse {
     private ReferenceType referenceType;
     private BigDecimal totalDebit;
     private BigDecimal totalCredit;
+    /** A_Poin yang ditarik kembali bersama refund ini. */
+    private BigDecimal pointsRevoked;
     private String reason;
     private LocalDateTime processedAt;
     private String status;

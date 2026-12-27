@@ -20,7 +20,7 @@ FinLedger Engine adalah backend ledger **double-entry** yang dirancang untuk mem
 
 1. **Multi-Tender Payment** — Pelanggan membayar item dengan campuran balans IDR dan A_Poin.
 2. **Flash Sale Redemption** — Tebasan voucher terbatas dengan A_Poin di bawah tekanan concurrency tinggi.
-3. **Earn Points (Asynchronous) — dalam pengerjaan.** Jalur event sudah ada (outbox → Kafka → consumer), tetapi consumer baru menulis log; saldo A_Poin pelanggan belum bertambah.
+3. **Earn Points (Asynchronous)** — Setiap Rp1.000 yang dibayar dengan IDR menghasilkan 1 A_Poin. Checkout menulis event ke outbox, Kafka mengantarnya, dan consumer mengkreditkan poin lewat jurnal `REWARD`. Refund menarik poin itu kembali.
 4. **Ledger Audit** — Sejarah imutabiliti semua pergerakan balans/poin (tidak ada DELETE/UPDATE pada entri ledger).
 5. **Merchant Settlement & Reconciliation** — Batch pendapatan merchant (gross − refund − fee), payout sebagai jurnal `SETTLEMENT`, plus rekonsiliasi saldo akun terhadap ledger.
 6. **Payment Proof Storage** — Unggah bukti bayar ke object storage (S3-compatible) dengan validasi magic bytes dan checksum SHA-256.
@@ -195,8 +195,8 @@ curl http://localhost:8080/api/v1/ledger/accounts \
 | Role | Akun demo | Izin |
 |------|-----------|------|
 | `ADMIN` | `admin` / `admin123` | Semua endpoint, termasuk kelola user (`/api/v1/users/**`) |
-| `MERCHANT` | `merchant` / `merchant123` | Checkout & redeem |
-| `CUSTOMER` | `customer` / `customer123` | Checkout & redeem, baca data |
+| `MERCHANT` | `merchant` / `merchant123` | Checkout & redeem voucher |
+| `CUSTOMER` | `customer` / `customer123` | Checkout & redeem voucher, baca data miliknya |
 
 Mekanisme keamanan tambahan:
 
@@ -215,7 +215,7 @@ Mekanisme keamanan tambahan:
 | Method | Endpoint | Deskripsi | Status |
 |--------|----------|-----------|--------|
 | `POST` | `/api/v1/ledger/checkout` | Pembayaran multi-tender (IDR + A_Poin) | ✅ |
-| `POST` | `/api/v1/ledger/redeem` | Tebasan flash sale (A_Poin) | ✅ |
+| `POST` | `/api/v1/ledger/redeem` | Potong A_Poin langsung, tanpa cek voucher (ADMIN) | ✅ |
 | `GET` | `/api/v1/ledger/accounts/{accountId}/mutations` | Sejarah mutasi akaun | ✅ |
 | `POST` | `/api/v1/ledger/accounts` | Buat akun ledger | ✅ |
 | `GET` | `/api/v1/ledger/accounts/{accountId}` | Detail akun | ✅ |

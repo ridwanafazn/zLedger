@@ -8,12 +8,14 @@ All endpoints are prefixed with `/api/v1`.
 - `GET /ledger/accounts/{id}/balance`: Fetch current wallet balance.
 - `PATCH /ledger/accounts/{id}/status`: Change account status (ACTIVE/SUSPENDED/CLOSED).
 - `GET /ledger/accounts`: Search with filters + pagination.
-- `POST /ledger/checkout`: Process a multi-tender transaction.
-- `POST /ledger/redeem`: Legacy points redemption (query params). It does not check the voucher or its
-  quota; use `POST /vouchers/{id}/redeem` instead.
+- `POST /ledger/checkout`: Process a multi-tender transaction. `pointsEarned` in the response is credited
+  asynchronously, a few seconds later.
+- `POST /ledger/redeem`: Legacy points redemption (ADMIN, query params). It does not check the voucher or
+  its quota; customers use `POST /vouchers/{id}/redeem` instead.
 - `GET /ledger/transactions`: Paginated journal list (filters: `referenceType`, `accountId`, `from`, `to`).
 - `GET /ledger/transactions/{transactionId}`: Transaction detail with debit/credit entries.
 - `POST /ledger/transactions/{transactionId}/reverse`: Reversal/refund via compensating journal (ADMIN).
+  Refunding a payment also revokes its points (`pointsRevoked`).
 - `GET /ledger/accounts/{accountId}/mutations`: Per-account audit history (paginated).
 - `POST /vouchers`, `GET /vouchers`, `GET /vouchers/{id}`, `PATCH /vouchers/{id}/status`, `POST /vouchers/{id}/redeem`.
 - `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`.

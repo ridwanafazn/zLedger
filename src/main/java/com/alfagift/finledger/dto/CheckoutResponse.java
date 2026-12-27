@@ -28,6 +28,8 @@ public class CheckoutResponse {
     private BigDecimal balanceRemaining;
     /** Saldo pelanggan per mata uang setelah transaksi. */
     private Map<Currency, BigDecimal> balances;
+    /** A_Poin yang akan dikreditkan (asinkron, beberapa detik setelah checkout). */
+    private BigDecimal pointsEarned;
     private LocalDateTime processedAt;
     private String status;
 }

@@ -41,7 +41,6 @@ function login(username, password) {
 
 export function setup() {
   const adminToken = login('admin', 'admin123');
-  const customerToken = login('customer', 'customer123');
   const ownerId = `k6-flash-${Date.now()}`;
 
   const create = http.post(`${BASE}/api/v1/ledger/accounts`,
@@ -58,7 +57,7 @@ export function setup() {
     throw new Error(`Gagal membuat akun: ${create.status} ${create.body}`);
   }
 
-  return { ownerId, customerToken, voucherId: uuidv4() };
+  return { ownerId, adminToken, voucherId: uuidv4() };
 }
 
 export default function (data) {
@@ -67,7 +66,7 @@ export default function (data) {
     `${BASE}/api/v1/ledger/redeem?ownerId=${data.ownerId}` +
     `&voucherId=${data.voucherId}&points=${POINTS_PER_REDEEM}&idempotencyKey=${key}`,
     null,
-    { headers: { Authorization: `Bearer ${data.customerToken}` } });
+    { headers: { Authorization: `Bearer ${data.adminToken}` } });
 
   check(res, {
     'status 200 atau ditolak valid (400/409)': (r) => [200, 400, 409].includes(r.status),
@@ -77,7 +76,7 @@ export default function (data) {
 export function teardown(data) {
   const res = http.get(
     `${BASE}/api/v1/ledger/accounts?ownerId=${data.ownerId}&currency=A_POIN`,
-    { headers: { Authorization: `Bearer ${data.customerToken}` } });
+    { headers: { Authorization: `Bearer ${data.adminToken}` } });
   const content = res.json('content') || [];
   if (content.length > 0) {
     console.log(`Saldo akhir: ${content[0].balance} (tidak boleh negatif)`);

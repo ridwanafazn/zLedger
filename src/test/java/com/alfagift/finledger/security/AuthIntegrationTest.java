@@ -217,9 +217,11 @@ class AuthIntegrationTest {
         String ownAccount = createWallet(admin, attacker);
         String token = login(attacker, "rahasia123").get("accessToken").asText();
 
+        // Redeem langsung (tanpa cek voucher) hanya untuk admin, dan poin negatif tetap ditolak
         redeem(token, victim, 100).andExpect(status().isForbidden());
-        redeem(token, attacker, -5000).andExpect(status().isBadRequest());
-        redeem(token, attacker, 100).andExpect(status().isOk());
+        redeem(token, attacker, 100).andExpect(status().isForbidden());
+        redeem(admin, attacker, -5000).andExpect(status().isBadRequest());
+        redeem(admin, attacker, 100).andExpect(status().isOk());
 
         for (String path : new String[]{"", "/balance", "/mutations"}) {
             mockMvc.perform(get("/api/v1/ledger/accounts/" + victimAccount + path)

@@ -33,7 +33,7 @@ echo '/swapfile none swap sw 0 0' >> /etc/fstab
 ```
 
 Bila `available` kurang dari ~1,5 GB, hapus baris `COMPOSE_PROFILES=kafka` dari `deploy/.env`
-(checkout tetap jalan; event poin di outbox akan berstatus FAILED).
+(checkout tetap jalan, tetapi A-Poin tidak pernah masuk sampai Kafka dinyalakan).
 
 ## 2. Domain
 

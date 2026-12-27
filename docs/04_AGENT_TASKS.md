@@ -36,6 +36,7 @@ You are a Principal Java Engineer. Read the current environment state carefully 
       Prometheus + Grafana auto-provisioned (`observability/`).
 
 - [x] Fase L: deploy ke satu VPS (Docker Compose + Caddy, lihat `deploy/README.md`).
+- [x] Earn points: 1 poin per Rp1.000 IDR lewat jurnal `REWARD`, ditarik saat refund.
 
 ## 🔮 FUTURE SPRINT (Wait for explicit user permission)
-- [ ] Earn points sungguhan (jurnal `REWARD` lewat Kafka).
+- [ ] Rombak frontend, aksesibilitas, dan performa.

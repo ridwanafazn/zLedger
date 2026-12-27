@@ -37,12 +37,17 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Implementasi {@link LedgerService} dengan double-entry ledger yang immutable.
@@ -54,13 +59,19 @@ import java.util.UUID;
  *   <li>Buat {@link JournalTransaction}</li>
  *   <li>Buat {@link LedgerEntry} debit (pelanggan) dan credit (merchant) — jumlah DEBIT = CREDIT</li>
  *   <li>Kemaskini balans akaun</li>
- *   <li>Kirim Kafka event jika A_Poin terlibat</li>
+ *   <li>Daftarkan event poin ke outbox; poin dikreditkan oleh {@link #awardPoints}</li>
  * </ol>
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class LedgerServiceImpl implements LedgerService {
+
+    /** Setiap Rp1.000 yang dibayar dengan IDR menghasilkan 1 A_Poin (dibulatkan ke bawah). */
+    private static final BigDecimal IDR_PER_POINT = new BigDecimal("1000");
+    private static final String REWARD_KEY_PREFIX = "REWARD-";
+    /** Awalan kunci jurnal buatan sistem; klien tidak boleh memakainya. */
+    private static final List<String> RESERVED_KEY_PREFIXES = List.of(REWARD_KEY_PREFIX, "REVERSAL-", "VOUCHER-");
 
     private final AccountRepository accountRepository;
     private final JournalTransactionRepository journalTransactionRepository;
@@ -74,6 +85,11 @@ public class LedgerServiceImpl implements LedgerService {
     public CheckoutResponse processMultiTenderPayment(CheckoutRequest request) {
         log.info("Memproses pembayaran multi-tender untuk ownerId={}, total={} {}",
                 request.getOwnerId(), request.getTotalAmount(), request.getCurrency());
+
+        if (request.getIdempotencyKey() != null
+                && RESERVED_KEY_PREFIXES.stream().anyMatch(request.getIdempotencyKey()::startsWith)) {
+            throw new IllegalArgumentException("idempotencyKey memakai awalan yang dicadangkan sistem");
+        }
 
         // 1. Tender adalah sumber kebenaran pembagian saldo, bukan field currency.
         Map<Currency, BigDecimal> tenderByCurrency = groupTendersByCurrency(request);
@@ -100,6 +116,13 @@ public class LedgerServiceImpl implements LedgerService {
 
             ensureActive(customer);
             ensureActive(merchant);
+            // Uang hanya mengalir dari dompet pelanggan ke merchant. Tanpa ini, dua akun bisa
+            // saling membayar bolak-balik dan mencetak poin tanpa biaya.
+            if (customer.getAccountType() != AccountType.LIABILITY
+                    || merchant.getAccountType() != AccountType.REVENUE) {
+                throw new IllegalArgumentException(
+                        "Checkout hanya bisa dari dompet pelanggan ke akun merchant");
+            }
 
             if (customer.getBalance().compareTo(entry.getValue()) < 0) {
                 throw new InsufficientBalanceException(
@@ -150,15 +173,16 @@ public class LedgerServiceImpl implements LedgerService {
 
         journalTransactionRepository.save(journal);
 
-        // 7. Kirim Kafka event jika A_Poin terlibat dalam tenders
-        if (tenderByCurrency.containsKey(Currency.A_POIN)) {
+        // 7. Bagian yang dibayar dengan IDR menghasilkan poin
+        BigDecimal pointsEarned = pointsFor(tenderByCurrency.getOrDefault(Currency.IDR, BigDecimal.ZERO));
+        if (pointsEarned.signum() > 0) {
             PointsAwardedEvent event = PointsAwardedEvent.builder()
                     .transactionId(journal.getId().toString())
                     .ownerId(request.getOwnerId())
                     .currency(Currency.A_POIN)
-                    .amount(tenderByCurrency.get(Currency.A_POIN))
+                    .amount(pointsEarned)
                     .awardedAt(LocalDateTime.now())
-                    .description("Hadiah A_Poin untuk pembayaran multi-tender")
+                    .description("A_Poin dari pembayaran IDR")
                     .build();
             // Ditulis ke outbox dalam transaksi yang sama; relay akan mengirim ke Kafka
             outboxService.enqueue("JOURNAL_TRANSACTION", journal.getId().toString(),
@@ -175,9 +199,72 @@ public class LedgerServiceImpl implements LedgerService {
                 .totalAmount(request.getTotalAmount())
                 .balanceRemaining(balances.get(primaryCurrency))
                 .balances(balances)
+                .pointsEarned(pointsEarned)
                 .processedAt(LocalDateTime.now())
                 .status("SUCCESS")
                 .build();
+    }
+
+    private static BigDecimal pointsFor(BigDecimal idrAmount) {
+        return idrAmount.divideToIntegralValue(IDR_PER_POINT).setScale(0, RoundingMode.DOWN);
+    }
+
+    @Override
+    @Transactional
+    public boolean awardPoints(UUID paymentId) {
+        // Kunci jurnal pembayaran: refund dan event ganda untuk pembayaran yang sama harus antre.
+        JournalTransaction payment = journalTransactionRepository.findByIdForUpdate(paymentId)
+                .orElseThrow(() -> new EntityNotFoundException("Transaksi tidak ditemukan: " + paymentId));
+        if (payment.getReferenceType() != ReferenceType.PAYMENT) {
+            throw new IllegalArgumentException("Poin hanya diberikan untuk transaksi PAYMENT: " + paymentId);
+        }
+        if (journalTransactionRepository.existsByReversalOfId(paymentId)
+                || findReward(paymentId).isPresent()) {
+            return false;
+        }
+
+        // Jumlah dihitung dari ledger, bukan dari isi event.
+        List<LedgerEntry> idrDebits = ledgerEntryRepository.findByJournalTransactionId(paymentId).stream()
+                .filter(e -> e.getEntryType() == EntryType.DEBIT
+                        && e.getAccount().getCurrency() == Currency.IDR)
+                .toList();
+        BigDecimal points = pointsFor(idrDebits.stream()
+                .map(LedgerEntry::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        if (points.signum() <= 0) {
+            return false;
+        }
+
+        String ownerId = idrDebits.get(0).getAccount().getOwnerId();
+        Account customer = getOrCreateCustomerAccount(ownerId, Currency.A_POIN);
+        Account promoPool = getOrCreatePromoPool();
+        lockAccountsForUpdate(customer, promoPool);
+
+        JournalTransaction reward = journalTransactionRepository.save(JournalTransaction.builder()
+                .idempotencyKey(REWARD_KEY_PREFIX + paymentId)
+                .referenceType(ReferenceType.REWARD)
+                .description("Poin dari transaksi " + paymentId)
+                .build());
+        reward.addLedgerEntry(LedgerEntry.builder()
+                .journalTransaction(reward).account(promoPool)
+                .entryType(EntryType.DEBIT).amount(points).build());
+        reward.addLedgerEntry(LedgerEntry.builder()
+                .journalTransaction(reward).account(customer)
+                .entryType(EntryType.CREDIT).amount(points).build());
+
+        promoPool.setBalance(promoPool.getBalance().subtract(points));
+        customer.setBalance(customer.getBalance().add(points));
+        accountRepository.save(promoPool);
+        accountRepository.save(customer);
+        journalTransactionRepository.save(reward);
+
+        log.info("{} A_Poin dikreditkan ke {} untuk transaksi {}", points, ownerId, paymentId);
+        return true;
+    }
+
+    private Optional<JournalTransaction> findReward(UUID paymentId) {
+        return journalTransactionRepository.findByIdempotencyKey(REWARD_KEY_PREFIX + paymentId)
+                .filter(journal -> journal.getReferenceType() == ReferenceType.REWARD);
     }
 
     /**
@@ -426,7 +513,8 @@ public class LedgerServiceImpl implements LedgerService {
     @Transactional
     @Idempotent
     public ReversalResponse reverseTransaction(UUID transactionId, String reason) {
-        JournalTransaction original = journalTransactionRepository.findById(transactionId)
+        // Kunci jurnal asal agar refund tidak berbalapan dengan pemberian poin atau refund lain.
+        JournalTransaction original = journalTransactionRepository.findByIdForUpdate(transactionId)
                 .orElseThrow(() -> new EntityNotFoundException("Transaksi tidak ditemukan: " + transactionId));
 
         if (original.getReferenceType() == ReferenceType.REFUND) {
@@ -441,49 +529,36 @@ public class LedgerServiceImpl implements LedgerService {
             throw new IllegalArgumentException("Transaksi tidak memiliki entri ledger");
         }
 
-        List<Account> accounts = originalEntries.stream()
+        // Poin yang didapat dari pembayaran ini ikut ditarik. Bila sudah terpakai, saldo poin
+        // menjadi negatif dan tertutup oleh poin berikutnya.
+        Optional<JournalTransaction> reward = original.getReferenceType() == ReferenceType.PAYMENT
+                ? findReward(transactionId)
+                        .filter(r -> !journalTransactionRepository.existsByReversalOfId(r.getId()))
+                : Optional.empty();
+        List<LedgerEntry> rewardEntries = reward
+                .map(r -> ledgerEntryRepository.findByJournalTransactionId(r.getId()))
+                .orElse(List.of());
+
+        // Dompet A_POIN bisa muncul di kedua jurnal: kunci dan ubah lewat satu instance saja.
+        Map<UUID, Account> accounts = Stream.concat(originalEntries.stream(), rewardEntries.stream())
                 .map(LedgerEntry::getAccount)
                 .distinct()
-                .toList();
-        lockAccountsForUpdate(accounts.toArray(new Account[0]));
+                .collect(Collectors.toMap(Account::getId, Function.identity()));
+        lockAccountsForUpdate(accounts.values().toArray(new Account[0]));
 
-        JournalTransaction reversal = JournalTransaction.builder()
-                .idempotencyKey("REVERSAL-" + transactionId)
-                .referenceType(ReferenceType.REFUND)
-                .reversalOfId(transactionId)
-                .description(String.format("Reversal untuk transaksi %s: %s", transactionId, reason))
-                .build();
-        reversal = journalTransactionRepository.save(reversal);
+        JournalTransaction reversal = postReversal(original, originalEntries, accounts,
+                String.format("Reversal untuk transaksi %s: %s", transactionId, reason));
+        reward.ifPresent(r -> postReversal(r, rewardEntries, accounts,
+                "Penarikan poin karena refund transaksi " + transactionId));
 
-        BigDecimal totalDebit = BigDecimal.ZERO;
-        BigDecimal totalCredit = BigDecimal.ZERO;
+        accounts.values().forEach(accountRepository::save);
 
-        for (LedgerEntry entry : originalEntries) {
-            EntryType compensatingType = entry.getEntryType() == EntryType.DEBIT
-                    ? EntryType.CREDIT : EntryType.DEBIT;
+        BigDecimal totalDebit = sumEntries(reversal.getLedgerEntries(), EntryType.DEBIT);
+        BigDecimal totalCredit = sumEntries(reversal.getLedgerEntries(), EntryType.CREDIT);
+        BigDecimal pointsRevoked = sumEntries(rewardEntries, EntryType.CREDIT);
 
-            LedgerEntry compensating = LedgerEntry.builder()
-                    .journalTransaction(reversal)
-                    .account(entry.getAccount())
-                    .entryType(compensatingType)
-                    .amount(entry.getAmount())
-                    .build();
-            reversal.addLedgerEntry(compensating);
-
-            if (compensatingType == EntryType.DEBIT) {
-                totalDebit = totalDebit.add(entry.getAmount());
-                entry.getAccount().setBalance(entry.getAccount().getBalance().subtract(entry.getAmount()));
-            } else {
-                totalCredit = totalCredit.add(entry.getAmount());
-                entry.getAccount().setBalance(entry.getAccount().getBalance().add(entry.getAmount()));
-            }
-        }
-
-        accounts.forEach(accountRepository::save);
-        journalTransactionRepository.save(reversal);
-
-        log.info("Transaksi {} dibalik oleh {} (total debit={}, credit={})",
-                transactionId, reversal.getId(), totalDebit, totalCredit);
+        log.info("Transaksi {} dibalik oleh {} (total debit={}, credit={}, poin ditarik={})",
+                transactionId, reversal.getId(), totalDebit, totalCredit, pointsRevoked);
 
         return ReversalResponse.builder()
                 .originalTransactionId(transactionId)
@@ -491,10 +566,44 @@ public class LedgerServiceImpl implements LedgerService {
                 .referenceType(ReferenceType.REFUND)
                 .totalDebit(totalDebit)
                 .totalCredit(totalCredit)
+                .pointsRevoked(pointsRevoked)
                 .reason(reason)
                 .processedAt(LocalDateTime.now())
                 .status("REVERSED")
                 .build();
+    }
+
+    /** Membuat jurnal REFUND dengan entri kebalikan dan memperbarui saldo akun yang sudah dikunci. */
+    private JournalTransaction postReversal(JournalTransaction original, List<LedgerEntry> entries,
+                                            Map<UUID, Account> lockedAccounts, String description) {
+        JournalTransaction reversal = journalTransactionRepository.save(JournalTransaction.builder()
+                .idempotencyKey("REVERSAL-" + original.getId())
+                .referenceType(ReferenceType.REFUND)
+                .reversalOfId(original.getId())
+                .description(description)
+                .build());
+
+        for (LedgerEntry entry : entries) {
+            Account account = lockedAccounts.get(entry.getAccount().getId());
+            boolean wasDebit = entry.getEntryType() == EntryType.DEBIT;
+            reversal.addLedgerEntry(LedgerEntry.builder()
+                    .journalTransaction(reversal)
+                    .account(account)
+                    .entryType(wasDebit ? EntryType.CREDIT : EntryType.DEBIT)
+                    .amount(entry.getAmount())
+                    .build());
+            account.setBalance(wasDebit
+                    ? account.getBalance().add(entry.getAmount())
+                    : account.getBalance().subtract(entry.getAmount()));
+        }
+        return journalTransactionRepository.save(reversal);
+    }
+
+    private static BigDecimal sumEntries(List<LedgerEntry> entries, EntryType type) {
+        return entries.stream()
+                .filter(e -> e.getEntryType() == type)
+                .map(LedgerEntry::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private Specification<JournalTransaction> buildTransactionSpecification(

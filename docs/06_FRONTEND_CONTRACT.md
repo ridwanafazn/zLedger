@@ -37,7 +37,7 @@ Aturan untuk frontend:
 | Daftar transaksi + filter tanggal/jenis | `GET /transactions?referenceType=&accountId=&from=&to=&page=&size=` |
 | Detail transaksi | `GET /transactions/{id}` |
 | Checkout multi-tender | `POST /ledger/checkout` |
-| Redeem voucher | `POST /ledger/redeem` |
+| Redeem voucher | `POST /vouchers/{voucherId}/redeem` |
 | Ajukan refund (admin) | `POST /transactions/{id}/reverse` |
 | Manajemen akun (admin) | `POST /accounts`, `PATCH /accounts/{id}/status` |
 | Manajemen user (admin) | `POST /users`, `GET /users`, `PATCH /users/{id}/status` |

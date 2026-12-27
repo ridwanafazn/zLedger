@@ -70,7 +70,6 @@ function ShowLatency([double[]]$times) {
 }
 
 $admin = Login "admin" "admin123"
-$customer = Login "customer" "customer123"
 
 $runId = [guid]::NewGuid().ToString("N").Substring(0, 6)
 
@@ -80,7 +79,7 @@ CreateAccount $admin $owner1 "A_POIN" 1000
 $voucher = [guid]::NewGuid()
 $cfg = Join-Path $tmp "flash.cfg"
 $lines = @(
-    "header = `"Authorization: Bearer $customer`"",
+    "header = `"Authorization: Bearer $admin`"",
     "request = `"POST`"",
     "output = `"NUL`"",
     "write-out = `"code:%{http_code} time:%{time_total}\n`""
@@ -108,7 +107,7 @@ $bodyFile = Join-Path $tmp "checkout.json"
 [IO.File]::WriteAllText($bodyFile, $body)
 $bodyFileCurl = $bodyFile.Replace('\', '/')
 $lines2 = @(
-    "header = `"Authorization: Bearer $customer`"",
+    "header = `"Authorization: Bearer $admin`"",
     "header = `"Content-Type: application/json`"",
     "header = `"X-Idempotency-Key: $key`"",
     "request = `"POST`"",

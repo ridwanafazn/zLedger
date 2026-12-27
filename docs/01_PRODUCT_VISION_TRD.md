@@ -22,5 +22,5 @@ This API is designed to make iOS and Android developers smile:
 ## 4. Key Business Use Cases (The "Alfagift" Scenarios)
 1. **Multi-Tender Checkout:** Combining IDR (Fiat) and A-Poin (Loyalty Points) in a single atomic transaction.
 2. **High-Concurrency Flash Sale:** Safely redeeming limited vouchers using A-Poin without race conditions or overselling.
-3. **Async Point Earning (in progress):** Awarding cashback points via Kafka without blocking the main checkout thread. Today the consumer only logs the event; no points are credited yet.
+3. **Async Point Earning:** 1 point per Rp1.000 paid with IDR, credited via Kafka without blocking the main checkout thread, and revoked on refund.
 4. **Immutable Audit Trail:** Reversals/Refunds only. No `UPDATE` or `DELETE` on ledger balances.

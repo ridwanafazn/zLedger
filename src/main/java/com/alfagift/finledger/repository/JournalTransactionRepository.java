@@ -3,10 +3,12 @@ package com.alfagift.finledger.repository;
 import com.alfagift.finledger.domain.entities.JournalTransaction;
 import com.alfagift.finledger.domain.enums.EntryType;
 import com.alfagift.finledger.domain.enums.ReferenceType;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.util.List;
@@ -25,6 +27,11 @@ public interface JournalTransactionRepository extends JpaRepository<JournalTrans
      */
     @Query("SELECT jt FROM JournalTransaction jt WHERE jt.idempotencyKey = :key")
     Optional<JournalTransaction> findByIdempotencyKey(String key);
+
+    /** Mengunci baris jurnal agar refund dan pemberian poin untuk transaksi yang sama antre. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select jt from JournalTransaction jt where jt.id = :id")
+    Optional<JournalTransaction> findByIdForUpdate(@Param("id") UUID id);
 
     boolean existsByIdempotencyKey(String idempotencyKey);
 

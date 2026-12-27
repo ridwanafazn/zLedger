@@ -36,7 +36,6 @@ function login(username, password) {
 
 export function setup() {
   const adminToken = login('admin', 'admin123');
-  const customerToken = login('customer', 'customer123');
   const ownerId = `k6-idem-${Date.now()}`;
   const idempotencyKey = `k6-idem-key-${Date.now()}`;
 
@@ -50,7 +49,7 @@ export function setup() {
     }),
     { headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Idempotency-Key': `k6-acc-${ownerId}` } });
 
-  return { ownerId, customerToken, idempotencyKey };
+  return { ownerId, adminToken, idempotencyKey };
 }
 
 export default function (data) {
@@ -66,7 +65,7 @@ export default function (data) {
   const res = http.post(`${BASE}/api/v1/ledger/checkout`, body, {
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${data.customerToken}`,
+      Authorization: `Bearer ${data.adminToken}`,
       'X-Idempotency-Key': data.idempotencyKey,
     },
   });

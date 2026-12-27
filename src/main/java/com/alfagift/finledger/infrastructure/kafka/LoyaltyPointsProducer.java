@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Produsen event poin loyalty. Mengirim {@link PointsAwardedEvent} ke topik
- * {@code loyalty-points-awarded} selepas transaksi yang melibatkan A_Poin berjaya.
+ * {@code loyalty-points-awarded} untuk pembayaran yang menghasilkan A_Poin.
  */
 @Service
 @RequiredArgsConstructor

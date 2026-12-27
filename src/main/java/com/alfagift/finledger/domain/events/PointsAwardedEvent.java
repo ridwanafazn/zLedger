@@ -10,10 +10,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * Payload dikirim melalui Kafka topik {@code loyalty-points-awarded}
- * selepas pelanggan successfully bertambah A_Poin.
+ * Payload topik {@code loyalty-points-awarded}: sebuah pembayaran berhak atas A_Poin.
  * <p>
- * Consumer akan simulate pengiriman push notification atau log.
+ * Consumer mengkreditkan poin berdasarkan {@code transactionId}; {@code amount} hanya informasi.
  */
 @Data
 @Builder

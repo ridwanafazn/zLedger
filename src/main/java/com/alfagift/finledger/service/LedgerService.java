@@ -90,4 +90,13 @@ public interface LedgerService {
      * @return detail jurnal kompensasi
      */
     ReversalResponse reverseTransaction(UUID transactionId, String reason);
+
+    /**
+     * Mengkreditkan A_Poin hasil sebuah pembayaran (1 poin per Rp1.000 IDR). Aman dipanggil
+     * berulang untuk pembayaran yang sama.
+     *
+     * @return {@code true} bila poin baru dikreditkan; {@code false} bila sudah pernah,
+     *         pembayarannya sudah di-refund, atau tidak menghasilkan poin
+     */
+    boolean awardPoints(UUID paymentId);
 }

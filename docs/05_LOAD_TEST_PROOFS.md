@@ -82,15 +82,16 @@ Endpoint `GET /ledger/transactions/{id}` mengembalikan `"balanced": true`.
 
 ## Skenario 4 — Reliabilitas Event (Transactional Outbox)
 
-**Setup:** checkout dengan tender A_POIN saat Kafka tersedia.
+**Setup:** checkout yang menghasilkan event poin saat Kafka tersedia.
 
 **Hasil:** event tercatat `PENDING` di tabel `outbox_events` dalam transaksi yang
 sama dengan ledger, lalu relay mengubahnya menjadi `PUBLISHED`
 (`attempts = 0`, `published_at` terisi) dalam ≤ 2 detik.
 
 Jika Kafka mati, event tetap `PENDING` dan dicoba ulang hingga
-`app.outbox.max-attempts` (default 5) sebelum ditandai `FAILED` — tidak ada event
-yang hilang meski transaksi bisnis sudah commit.
+`app.outbox.max-attempts` (default 5) sebelum ditandai `FAILED`. Sejak Fase N, event
+`FAILED` dijadwalkan ulang setiap 5 menit, sehingga tidak ada event yang hilang
+meski transaksi bisnis sudah commit.
 
 ## Skenario 5 — Flash Sale Voucher (Anti-Overselling)
 

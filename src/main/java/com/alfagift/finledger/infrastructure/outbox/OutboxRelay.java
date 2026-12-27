@@ -20,6 +20,8 @@ import java.util.List;
  * <p>
  * Setiap event dicoba sampai {@code max-attempts}; kegagalan dicatat pada
  * {@code lastError} dan status menjadi {@code FAILED} setelah batas tercapai.
+ * Event {@code FAILED} dijadwalkan ulang secara berkala agar poin tetap sampai
+ * setelah Kafka pulih.
  * Pengiriman bersifat <b>at-least-once</b>; consumer harus idempoten.
  */
 @Component
@@ -69,7 +71,19 @@ public class OutboxRelay {
                 event.setStatus(attempts >= maxAttempts ? OutboxStatus.FAILED : OutboxStatus.PENDING);
                 outboxEventRepository.save(event);
                 log.warn("Gagal publikasi outbox {} (attempt {}): {}", event.getId(), attempts, ex.getMessage());
+                // Kemungkinan besar broker mati: sisanya menunggu putaran berikutnya.
+                break;
             }
+        }
+    }
+
+    @Scheduled(initialDelayString = "${app.outbox.requeue-interval-ms:300000}",
+            fixedDelayString = "${app.outbox.requeue-interval-ms:300000}")
+    @Transactional
+    public void requeueFailedEvents() {
+        int requeued = outboxEventRepository.requeue(OutboxStatus.FAILED, OutboxStatus.PENDING);
+        if (requeued > 0) {
+            log.info("{} event outbox yang gagal dijadwalkan ulang", requeued);
         }
     }
 
