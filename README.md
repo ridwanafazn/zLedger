@@ -256,6 +256,9 @@ Mekanisme keamanan tambahan:
 | `POST` | `/api/v1/payment-proofs/presign` | Presigned upload untuk file besar (URL PUT) | ✅ |
 | `POST` | `/api/v1/payment-proofs/{proofId}/complete` | Verifikasi objek hasil presigned upload | ✅ |
 | `POST` | `/api/v1/payment-proofs/retention/run` | Jalankan retensi manual (ADMIN) | ✅ |
+| `GET` | `/api/v1/admin/outbox` | Daftar event outbox (ADMIN) | ✅ |
+| `GET` | `/api/v1/admin/outbox/summary` | Jumlah event outbox per status (ADMIN) | ✅ |
+| `GET` | `/api/v1/admin/idempotency?key=` | Isi cache untuk satu key (ADMIN) | ✅ |
 
 **Kontrak lintas-endpoint:**
 - `POST`/`PATCH` wajib `X-Idempotency-Key`. Retry identik mengembalikan respons sukses yang sama (cached). Payload berbeda, atau kiriman pertama masih diproses → `409`.

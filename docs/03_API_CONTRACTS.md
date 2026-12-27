@@ -33,6 +33,7 @@ All endpoints are prefixed with `/api/v1`.
   `GET /payment-proofs?transactionId=`, `GET /payment-proofs/{id}`,
   `GET /payment-proofs/{id}/content` (streaming), `DELETE /payment-proofs/{id}` (ADMIN),
   `POST /payment-proofs/retention/run` (ADMIN).
+- Inspeksi (ADMIN, read-only): `GET /admin/outbox`, `GET /admin/outbox/summary`, `GET /admin/idempotency?key=`.
 - Observability: `GET /actuator/health`, `/actuator/metrics`, `/actuator/prometheus`.
 - CORS: origin frontend diatur via `app.cors.allowed-origins`.
 
