@@ -66,6 +66,7 @@ class SettlementIntegrationTest {
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
+        registry.add("app.settlement.close-delay", () -> "0s");
         TestRedis.register(registry);
         // Port mati: jangan sampai tes ikut mengambil event dari Kafka development
         registry.add("spring.kafka.bootstrap-servers", () -> "localhost:1");
@@ -120,7 +121,6 @@ class SettlementIntegrationTest {
                 .build());
 
         periodStart = LocalDateTime.now().minusHours(2);
-        periodEnd = LocalDateTime.now().plusHours(2);
     }
 
     private UUID checkout(String amount, String idempotencyKey) {
@@ -139,6 +139,12 @@ class SettlementIntegrationTest {
         return response.getTransactionId();
     }
 
+    /** Test ini satu transaksi besar: tanpa flush, transaksi terakhir baru ditulis setelah periodEnd. */
+    private void closePeriod() {
+        ledgerEntryRepository.flush();
+        periodEnd = LocalDateTime.now();
+    }
+
     private SettlementCreateRequest settlementRequest() {
         return SettlementCreateRequest.builder()
                 .merchantId(merchantId)
@@ -155,6 +161,7 @@ class SettlementIntegrationTest {
         checkout("50000.00", "it-set-" + suffix + "-a");
         UUID refunded = checkout("10000.00", "it-set-" + suffix + "-b");
         ledgerService.reverseTransaction(refunded, "Barang dikembalikan");
+        closePeriod();
 
         // When: preview
         SettlementPreviewResponse preview = settlementService.preview(
@@ -224,6 +231,7 @@ class SettlementIntegrationTest {
     @DisplayName("Batch yang dibatalkan membebaskan periodenya untuk batch baru")
     void cancelledSettlementShouldReleasePeriod() {
         checkout("20000.00", "it-cancel-" + suffix);
+        closePeriod();
 
         SettlementResponse first = settlementService.create(settlementRequest(), "it-cancel-1-" + suffix);
         settlementService.cancel(first.getId(), "Salah input");

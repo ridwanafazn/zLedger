@@ -1,6 +1,9 @@
 package com.alfagift.finledger.service.impl;
 
+import com.alfagift.finledger.domain.entities.Account;
 import com.alfagift.finledger.domain.entities.AppUser;
+import com.alfagift.finledger.domain.enums.AccountType;
+import com.alfagift.finledger.domain.enums.Currency;
 import com.alfagift.finledger.domain.enums.UserRole;
 import com.alfagift.finledger.dto.PageResponse;
 import com.alfagift.finledger.dto.RegisterRequest;
@@ -8,6 +11,7 @@ import com.alfagift.finledger.dto.UserCreateRequest;
 import com.alfagift.finledger.dto.UserResponse;
 import com.alfagift.finledger.infrastructure.DuplicateUserException;
 import com.alfagift.finledger.infrastructure.Idempotent;
+import com.alfagift.finledger.infrastructure.config.RegistrationProperties;
 import com.alfagift.finledger.infrastructure.security.RefreshTokenService;
 import com.alfagift.finledger.infrastructure.security.TokenRevocationService;
 import com.alfagift.finledger.repository.AccountRepository;
@@ -26,6 +30,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -45,6 +50,7 @@ public class UserServiceImpl implements UserService {
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshTokenService;
     private final TokenRevocationService tokenRevocationService;
+    private final RegistrationProperties registrationProperties;
 
     @Override
     @Transactional
@@ -55,8 +61,23 @@ public class UserServiceImpl implements UserService {
         if (username.startsWith("system") || accountRepository.existsByOwnerId(username)) {
             throw new DuplicateUserException("Username '" + username + "' sudah dipakai");
         }
-        return createInternal(request.getUsername(), request.getPassword(), request.getEmail(),
+        UserResponse user = createInternal(request.getUsername(), request.getPassword(), request.getEmail(),
                 request.getFullName(), Set.of(UserRole.CUSTOMER));
+        // Satu transaksi dengan user-nya: tidak ada akun tanpa dompet bila salah satunya gagal.
+        openWallet(username, Currency.IDR, registrationProperties.welcomeIdr());
+        openWallet(username, Currency.A_POIN, registrationProperties.welcomePoints());
+        return user;
+    }
+
+    private void openWallet(String ownerId, Currency currency, BigDecimal openingBalance) {
+        accountRepository.save(Account.builder()
+                .ownerId(ownerId)
+                .accountName("Dompet " + currency + " " + ownerId)
+                .accountType(AccountType.LIABILITY)
+                .currency(currency)
+                .balance(openingBalance)
+                .openingBalance(openingBalance)
+                .build());
     }
 
     @Override

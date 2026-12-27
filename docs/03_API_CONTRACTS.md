@@ -20,11 +20,11 @@ All endpoints are prefixed with `/api/v1`.
 - `POST /vouchers`, `GET /vouchers`, `GET /vouchers/{id}`, `PATCH /vouchers/{id}/status`, `POST /vouchers/{id}/redeem`.
 - `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`.
 - `POST /users`, `GET /users`, `GET /users/{id}`, `PATCH /users/{id}/status` (ADMIN).
-  Registrasi publik selalu membuat role CUSTOMER; role lain hanya lewat endpoint admin.
+  Registrasi publik selalu membuat role CUSTOMER beserta dompet IDR dan A_POIN; role lain hanya lewat endpoint admin.
   Menonaktifkan user mencabut refresh token dan access token aktifnya.
 - Settlement (ADMIN): `GET /settlements/preview`, `POST /settlements`,
   `GET /settlements`, `GET /settlements/{id}`, `POST /settlements/{id}/pay`,
-  `POST /settlements/{id}/cancel`.
+  `POST /settlements/{id}/cancel`. `periodEnd` harus sudah lewat minimal 60 detik, selain itu `400`.
 - Rekonsiliasi (ADMIN): `POST /reconciliation/runs`, `GET /reconciliation/runs`,
   `GET /reconciliation/runs/{id}`.
 - Bukti bayar: `POST /payment-proofs` (multipart, CUSTOMER/MERCHANT/ADMIN),

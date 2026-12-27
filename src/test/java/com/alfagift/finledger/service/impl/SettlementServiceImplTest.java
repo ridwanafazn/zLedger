@@ -38,6 +38,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -90,7 +91,7 @@ class SettlementServiceImplTest {
     @BeforeEach
     void setUp() {
         SettlementProperties properties =
-                new SettlementProperties(new BigDecimal("1.0"), CLEARING_ID);
+                new SettlementProperties(new BigDecimal("1.0"), CLEARING_ID, Duration.ofSeconds(60));
         settlementService = new SettlementServiceImpl(settlementRepository, settlementItemRepository,
                 accountRepository, ledgerEntryRepository, journalTransactionRepository, properties,
                 new FinLedgerMetrics(new SimpleMeterRegistry()));
@@ -224,6 +225,15 @@ class SettlementServiceImplTest {
             assertThatThrownBy(() -> settlementService.preview(MERCHANT_ID, Currency.IDR, to, from, null))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("periodEnd");
+        }
+
+        @Test
+        @DisplayName("periode yang belum selesai harus ditolak agar tidak ada pembayaran yang terlewat")
+        void shouldRejectUnfinishedPeriod() {
+            assertThatThrownBy(() -> settlementService.preview(MERCHANT_ID, Currency.IDR, from,
+                    LocalDateTime.now().minusSeconds(30), null))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("minimal 60 detik");
         }
 
         @Test

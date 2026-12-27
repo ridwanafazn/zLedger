@@ -56,6 +56,8 @@ class AuthIntegrationTest {
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
         TestRedis.register(registry);
+        registry.add("app.registration.welcome-idr", () -> "100000");
+        registry.add("app.registration.welcome-points", () -> "1000");
         // Port mati: jangan sampai tes ikut mengambil event dari Kafka development
         registry.add("spring.kafka.bootstrap-servers", () -> "localhost:1");
     }
@@ -217,8 +219,8 @@ class AuthIntegrationTest {
         register(victim).andExpect(status().isConflict());
 
         register(attacker).andExpect(status().isCreated());
-        String ownAccount = createWallet(admin, attacker);
         String token = login(attacker, "rahasia123").get("accessToken").asText();
+        String ownAccount = wallet(token, attacker, "A_POIN").get("id").asText();
 
         // Redeem langsung (tanpa cek voucher) hanya untuk admin, dan poin negatif tetap ditolak
         redeem(token, victim, 100).andExpect(status().isForbidden());
@@ -241,6 +243,47 @@ class AuthIntegrationTest {
         mockMvc.perform(get("/api/v1/ledger/transactions").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page.totalElements").value(1));
+    }
+
+    @Test
+    @DisplayName("Akun yang mendaftar sendiri langsung bisa belanja dan ledger tetap seimbang")
+    void registeredUserCanShopRightAway() throws Exception {
+        String username = "baru" + UUID.randomUUID().toString().substring(0, 8);
+        register(username).andExpect(status().isCreated());
+        String token = login(username, "rahasia123").get("accessToken").asText();
+
+        String key = UUID.randomUUID().toString();
+        mockMvc.perform(post("/api/v1/ledger/checkout")
+                        .header("Authorization", "Bearer " + token)
+                        .header("X-Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"ownerId":"%s","merchantId":"toko-%s","totalAmount":30000,"currency":"IDR",
+                                 "idempotencyKey":"%s","tenders":[
+                                   {"currency":"IDR","amount":29000,"description":"Saldo"},
+                                   {"currency":"A_POIN","amount":1000,"description":"Poin"}]}
+                                """.formatted(username, username, key)))
+                .andExpect(status().isOk());
+
+        assertThat(wallet(token, username, "IDR").get("balance").asInt()).isEqualTo(71_000);
+        assertThat(wallet(token, username, "A_POIN").get("balance").asInt()).isZero();
+
+        String admin = login("admin", "admin123").get("accessToken").asText();
+        mockMvc.perform(post("/api/v1/reconciliation/runs")
+                        .header("Authorization", "Bearer " + admin)
+                        .header("X-Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"notes\":\"registrasi\"}"))
+                .andExpect(jsonPath("$.status").value("BALANCED"));
+    }
+
+    private JsonNode wallet(String token, String ownerId, String currency) throws Exception {
+        return read(mockMvc.perform(get("/api/v1/ledger/accounts")
+                        .param("ownerId", ownerId)
+                        .param("currency", currency)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn()).get("content").get(0);
     }
 
     private org.springframework.test.web.servlet.ResultActions register(String username) throws Exception {

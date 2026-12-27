@@ -38,7 +38,9 @@ masuknya. Halaman bukti menjalankan uji tagihan ganda, rebutan voucher, dan reko
   bersama jurnalnya, jadi tidak hilang saat Kafka mati. Refund menarik poinnya kembali.
 - **Saldo bisa diperiksa ulang.** Rekonsiliasi menghitung kembali setiap saldo dari mutasinya dan menyimpan
   hasilnya. Salah catat dibetulkan dengan jurnal balik, bukan dengan mengubah entri lama.
-- **243 test backend dan 32 test kiosk.** Test integrasi memakai PostgreSQL, Redis, dan S3Mock sungguhan di container.
+- **Toko dibayar per periode.** Admin menghitung hasil penjualan, membuat batch, lalu membayarnya sekali. Periode
+  tidak bisa bertumpuk, dan permintaan bayar yang dikirim ulang tidak membayar dua kali.
+- **245 test backend dan 44 test kiosk.** Test integrasi memakai PostgreSQL, Redis, dan S3Mock sungguhan di container.
   Kiosk diperiksa dengan axe di ponsel dan desktop tanpa temuan WCAG 2.2 AA.
 
 ## Gambar
@@ -58,6 +60,8 @@ masuknya. Halaman bukti menjalankan uji tagihan ganda, rebutan voucher, dan reko
 | `zledger-10-cakupan-test.webp` | Laporan JaCoCo, 84% instruksi | `zledger-10-ci-coverage` |
 | `zledger-11-arsitektur.webp` | Alur satu pembayaran dari kiosk sampai poin masuk | baru |
 | `zledger-12-ponsel.webp` | Belanja, bayar, dan struk di ponsel | baru |
+| `zledger-13-pencairan.webp` | Batch toko yang sudah dibayar, dengan jurnalnya | baru |
+| `zledger-splash.webp` | Logo terbentuk dari dua keping saat aplikasi dibuka (gambar bergerak) | baru |
 
 Foto produk: Open Food Facts, Open Beauty Facts (CC BY-SA), VinhNguyen.1257 lewat Wikimedia Commons
 (CC BY-SA 4.0), dan satu foto domain publik. Rincian tautannya ada di README `finledger-pos`. Cantumkan
@@ -72,7 +76,7 @@ di atas sesuai dengan yang dibuka pengunjung.
 
 | Klaim | Cara |
 |---|---|
-| 243 test backend dan cakupannya | `mvn verify`, lalu buka `target/site/jacoco/index.html` |
-| 32 test kiosk | `npm test` di `finledger-pos` |
+| 245 test backend dan cakupannya | `mvn verify`, lalu buka `target/site/jacoco/index.html` |
+| 44 test kiosk | `npm test` di `finledger-pos` |
 | Tagihan ganda, voucher, rekonsiliasi | Halaman `/proof` dengan akun admin |
 | 50 permintaan bersamaan | [`docs/05_LOAD_TEST_PROOFS.md`](../05_LOAD_TEST_PROOFS.md), skenario 2 dan 5 |

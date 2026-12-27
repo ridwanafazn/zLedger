@@ -80,19 +80,20 @@
 3. SpotBugs report-only (belum fail build).
 4. Belum ada endpoint ganti password/reset password (registrasi & admin create sudah ada).
 5. JWT tidak membawa `jti`; revokasi berbasis username (cukup untuk skala portofolio).
-6. Settlement membaca seluruh item jurnal satu periode dalam satu query (belum paginated);
+6. Fee settlement hanya mengurangi payout dan tertinggal di saldo merchant; belum ada jurnal pendapatan fee.
+7. Settlement membaca seluruh item jurnal satu periode dalam satu query (belum paginated);
    untuk merchant volume besar sebaiknya ditambah preview berbasis agregasi SQL.
-7. Payout belum memakai jurnal reversal untuk "batalkan payout" (hanya reversal manual admin
+8. Payout belum memakai jurnal reversal untuk "batalkan payout" (hanya reversal manual admin
    lewat `POST /ledger/transactions/{id}/reverse`).
-8. Upload multipart mem-buffer file di memori (maksimum 5 MB). File yang lebih besar
+9. Upload multipart mem-buffer file di memori (maksimum 5 MB). File yang lebih besar
    harus memakai jalur presigned (`presign` → PUT → `complete`), yang hanya tersedia
    saat `app.storage.type=s3`.
-9. `/actuator/prometheus` terbuka tanpa autentikasi; di produksi batasi lewat network policy
+10. `/actuator/prometheus` terbuka tanpa autentikasi; di produksi batasi lewat network policy
    atau port manajemen terpisah.
-10. Alert masih tampil di Prometheus (`/alerts`); belum ada Alertmanager/Slack routing.
-11. Retensi berjalan harian pada satu instance; bila aplikasi di-scale-out, job perlu
+11. Alert masih tampil di Prometheus (`/alerts`); belum ada Alertmanager/Slack routing.
+12. Retensi berjalan harian pada satu instance; bila aplikasi di-scale-out, job perlu
     distributed lock (mis. ShedLock) agar tidak berjalan ganda.
-12. `merchantId` checkout tidak divalidasi: membayar ke username yang belum punya dompet membuat akun
+13. `merchantId` checkout tidak divalidasi: membayar ke username yang belum punya dompet membuat akun
     REVENUE atas nama itu, dan pemiliknya tidak bisa berbelanja dari akun tersebut.
 
 ## Riwayat Perubahan
@@ -118,6 +119,7 @@
 | 2026-12-27 | Rombak frontend "Label Rak" selesai. Aplikasi kini selalu berjalan dalam UTC: sebelumnya waktu mengikuti zona mesin, sehingga uji voucher di `/proof` gagal bila backend jalan di luar Docker. Baris lama dari mesin WIB akan tampil 7 jam lebih maju |
 | 2026-12-27 | Tagihan ganda ditutup: checkout dengan key yang sudah tercatat di jurnal menjawab transaksi aslinya walau Redis kosong, dan kunci proses di Redis hanya 120 detik supaya server yang mati tidak menahan percobaan ulang 24 jam. Refresh token diambil dan dihapus sekaligus. Endpoint admin punya test; semua integration test menyalakan Redis sendiri |
 | 2026-12-27 | Fase P: kiosk memakai logo, ikon, dan foto produk asli; bahan portofolio di `docs/portfolio/`; dokumen diselaraskan ulang dan uji konkurensi diulang |
+| 2026-12-27 | Fase Q: registrasi membuat dompet beserta saldo awal demo dalam satu transaksi; settlement menolak periode yang belum lewat 60 detik (pembayaran yang tersimpan setelah batch dibuat dulu bisa terlewat selamanya); kiosk punya logo baru, splash, layar `/daftar` dan `/settlement` |
 
 ## Catatan CI
 
@@ -128,7 +130,7 @@
   (`SPRING_PROFILES_ACTIVE=dev` dipakai CI), sehingga `/actuator/prometheus` → 500.
   Diperbaiki di `e26fc9c` dan dijaga oleh regression test.
 - `ci.yml` (setiap push): unit + integration + SpotBugs + JaCoCo. Target < 5 menit.
-- Uji lokal terakhir: **210 unit + 33 integration**, cakupan instruksi 84%, baris 86%, cabang 63%.
+- Uji lokal terakhir: **211 unit + 34 integration**, cakupan instruksi 84%, baris 86%, cabang 63%.
   Integration test presigned upload memakai container `adobe/s3mock:3.5.2`, sehingga
   jalur S3 nyata ikut diuji di CI.
 - `security-scan.yml` (mingguan/manual/perubahan `pom.xml`): OWASP Dependency-Check.

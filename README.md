@@ -205,7 +205,7 @@ Mekanisme keamanan tambahan:
 - Menonaktifkan user (`PATCH /users/{id}/status`) mencabut **semua** refresh token
   dan menandai access token aktif sebagai dicabut (Redis), sehingga akses berhenti
   seketika — bukan menunggu JWT kedaluwarsa.
-- Registrasi publik tidak dapat memilih role (cegah privilege escalation).
+- Registrasi publik tidak dapat memilih role (cegah privilege escalation). Dompetnya dibuat dalam transaksi yang sama, dengan saldo awal demo dari `WELCOME_BALANCE_IDR` (500.000) dan `WELCOME_BALANCE_POINTS` (5.000); isi `0` untuk mematikannya.
 
 > Di Swagger UI, klik **Authorize** dan tempel token untuk mencoba endpoint terproteksi.
 > Error 401/403 juga berformat RFC 7807.
@@ -225,7 +225,7 @@ Mekanisme keamanan tambahan:
 | `GET` | `/api/v1/ledger/transactions` | Daftar transaksi (filter `referenceType`, `accountId`, `from`, `to`) | ✅ |
 | `GET` | `/api/v1/ledger/transactions/{transactionId}` | Detail transaksi + entri debit/credit | ✅ |
 | `POST` | `/api/v1/ledger/transactions/{transactionId}/reverse` | Reversal via jurnal kompensasi (REFUND) | ✅ |
-| `POST` | `/api/v1/auth/register` | Registrasi user baru (CUSTOMER) | ✅ |
+| `POST` | `/api/v1/auth/register` | Registrasi user baru (CUSTOMER) beserta dompet IDR dan A_POIN | ✅ |
 | `POST` | `/api/v1/auth/login` | Login → access + refresh token | ✅ |
 | `POST` | `/api/v1/auth/refresh` | Rotasi refresh token | ✅ |
 | `POST` | `/api/v1/auth/logout` | Cabut refresh token | ✅ |
@@ -267,7 +267,7 @@ Mekanisme keamanan tambahan:
 - Metrik checkout tersedia di `/actuator/metrics/ledger.checkout`.
 - CORS diaktifkan untuk `http://localhost:3000` dan `http://localhost:5173` (atur via `CORS_ALLOWED_ORIGINS`).
 - Reversal tidak mengubah transaksi asal; dibuat jurnal `REFUND` dengan entri kompensasi (`debit ↔ credit`).
-- Settlement: `net = gross − refund − fee`, periode `[start, end)`, payout = jurnal `SETTLEMENT` (DEBIT merchant, CREDIT akun clearing sistem). Periode bertumpuk dan payout ganda → `409`.
+- Settlement: `net = gross − refund − fee`, periode `[start, end)`, payout = jurnal `SETTLEMENT` (DEBIT merchant, CREDIT akun clearing sistem). Periode bertumpuk dan payout ganda → `409`. Periode baru bisa ditutup 60 detik setelah berakhir (`SETTLEMENT_CLOSE_DELAY`), supaya pembayaran yang masih diproses tidak terlewat. Fee dipotong dari payout dan tetap berada di saldo merchant; belum ada jurnal pendapatan fee.
 
 ---
 

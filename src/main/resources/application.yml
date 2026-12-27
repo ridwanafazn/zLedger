@@ -103,11 +103,17 @@ app:
     poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:2000}
     max-attempts: ${OUTBOX_MAX_ATTEMPTS:5}
     requeue-interval-ms: ${OUTBOX_REQUEUE_INTERVAL_MS:300000}
+  registration:
+    # Saldo awal dompet akun yang mendaftar sendiri (belum ada fitur isi saldo). 0 = tanpa saldo.
+    welcome-idr: ${WELCOME_BALANCE_IDR:500000}
+    welcome-points: ${WELCOME_BALANCE_POINTS:5000}
   settlement:
     # Fee merchant default per batch settlement (persen). Bisa dioverride per request.
     fee-percent: ${SETTLEMENT_FEE_PERCENT:1.0}
     # Owner akun sistem yang menerima payout settlement merchant (dibuat otomatis bila belum ada)
     clearing-owner-id: ${SETTLEMENT_CLEARING_OWNER_ID:system-settlement}
+    # Periode baru boleh ditutup setelah berakhir selama ini, agar pembayaran yang masih diproses ikut terhitung
+    close-delay: ${SETTLEMENT_CLOSE_DELAY:60s}
   # --- Object storage bukti bayar (Fase J) ---
   storage:
     # local (filesystem) atau s3 (MinIO/S3-compatible)

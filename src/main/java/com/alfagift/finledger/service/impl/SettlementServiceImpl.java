@@ -403,6 +403,13 @@ public class SettlementServiceImpl implements SettlementService {
         if (!periodEnd.isAfter(periodStart)) {
             throw new IllegalArgumentException("periodEnd harus setelah periodStart");
         }
+        // Batch adalah snapshot, dan periode bertumpuk ditolak: pembayaran sebelum periodEnd
+        // yang baru tersimpan setelah batch dibuat tidak akan pernah terhitung.
+        long closeDelay = settlementProperties.closeDelay().toSeconds();
+        if (periodEnd.isAfter(LocalDateTime.now().minusSeconds(closeDelay))) {
+            throw new IllegalArgumentException(
+                    "periodEnd harus sudah lewat minimal " + closeDelay + " detik");
+        }
     }
 
     private BigDecimal resolveFeePercent(BigDecimal requested) {

@@ -1,10 +1,13 @@
 package com.alfagift.finledger.service.impl;
 
+import com.alfagift.finledger.domain.entities.Account;
 import com.alfagift.finledger.domain.entities.AppUser;
+import com.alfagift.finledger.domain.enums.Currency;
 import com.alfagift.finledger.domain.enums.UserRole;
 import com.alfagift.finledger.dto.RegisterRequest;
 import com.alfagift.finledger.dto.UserCreateRequest;
 import com.alfagift.finledger.infrastructure.DuplicateUserException;
+import com.alfagift.finledger.infrastructure.config.RegistrationProperties;
 import com.alfagift.finledger.infrastructure.security.RefreshTokenService;
 import com.alfagift.finledger.infrastructure.security.TokenRevocationService;
 import com.alfagift.finledger.repository.AppUserRepository;
@@ -17,12 +20,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -30,9 +35,11 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -58,6 +65,10 @@ class UserServiceImplTest {
 
     @Mock
     private TokenRevocationService tokenRevocationService;
+
+    @Spy
+    private RegistrationProperties registrationProperties =
+            new RegistrationProperties(new BigDecimal("500000"), new BigDecimal("1000"));
 
     @InjectMocks
     private UserServiceImpl userService;
@@ -107,6 +118,15 @@ class UserServiceImplTest {
             verify(appUserRepository).save(captor.capture());
             assertThat(captor.getValue().getPasswordHash()).isEqualTo("$2a$10$hashed");
             assertThat(captor.getValue().getRoles()).containsExactly(UserRole.CUSTOMER);
+
+            ArgumentCaptor<Account> wallets = ArgumentCaptor.forClass(Account.class);
+            verify(accountRepository, times(2)).save(wallets.capture());
+            assertThat(wallets.getAllValues())
+                    .extracting(Account::getOwnerId, Account::getCurrency, Account::getBalance,
+                            Account::getOpeningBalance)
+                    .containsExactly(
+                            tuple("budi.santoso", Currency.IDR, new BigDecimal("500000"), new BigDecimal("500000")),
+                            tuple("budi.santoso", Currency.A_POIN, new BigDecimal("1000"), new BigDecimal("1000")));
         }
 
         @Test

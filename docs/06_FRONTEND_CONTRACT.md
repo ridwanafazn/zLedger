@@ -18,7 +18,7 @@ Aturan untuk frontend:
 - Panggil `/auth/refresh` saat access token mendekati kedaluwarsa (60 menit) atau saat menerima `401`.
 - Setiap `POST`/`PATCH` mutasi data wajib mengirim `X-Idempotency-Key` (UUIDv4 baru per aksi user).
   Pengecualian: `auth/register`, `auth/login`, `auth/refresh`, `auth/logout`.
-- Registrasi publik tidak bisa memilih role (selalu `CUSTOMER`).
+- Registrasi publik tidak bisa memilih role (selalu `CUSTOMER`). Dompet IDR dan A_POIN langsung dibuat dengan saldo awal demo.
 - Selain `ADMIN`, user hanya bisa memakai dan melihat dompet dengan `ownerId` = username-nya;
   dompet lain dijawab `403`. Daftar akun dan transaksi otomatis dibatasi ke pemilik.
 - Username yang sudah menjadi `ownerId` sebuah akun, atau berawalan `system`, ditolak saat registrasi (`409`).
@@ -109,4 +109,5 @@ Tanda centang berarti API-nya siap dipakai, bukan berarti layarnya sudah ada di 
 - [x] Voucher catalog/quota
 - [ ] Upload bukti bayar (API siap, belum ada layarnya)
 - [x] Refresh token otomatis di kiosk
-- [ ] Layar registrasi, manajemen user, dan reversal (API siap)
+- [x] Layar registrasi (`/daftar`) dan settlement admin (`/settlement`)
+- [ ] Layar manajemen user dan reversal (API siap)

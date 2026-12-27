@@ -45,7 +45,7 @@ public class AuthController {
 
     @PostMapping("/register")
     @Operation(summary = "Registrasi pengguna baru",
-            description = "Membuat akun CUSTOMER. Role tidak dapat dipilih klien; " +
+            description = "Membuat akun CUSTOMER beserta dompet IDR dan A_POIN. Role tidak dapat dipilih klien; " +
                     "akun MERCHANT/ADMIN hanya dibuat lewat endpoint admin.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Registrasi berhasil"),
