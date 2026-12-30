@@ -1,7 +1,10 @@
-# FinLedger Engine
+# Kiosq
 
-> **High-concurrency, double-entry ledger backend** simulating Alfagift's A-Poin and Multi-Tender payment system.
-> Built as a portfolio-grade backend engineering project for **PT Global Loyalty Indonesia (GLI)** — Yogyakarta.
+> Backend for a grocery store checkout. Customers pay with rupiah and loyalty points, and every payment is recorded in a **double-entry ledger** called zLedger.
+>
+> [Try the app](https://finledger-pos.vercel.app) · [API docs](https://zledger.191-222-34-92.sslip.io/swagger-ui/index.html) · [Front-end code](https://github.com/ridwanafazn/finledger-pos)
+>
+> Personal portfolio project. All balances and transactions are demo data.
 
 [![Java 21](https://img.shields.io/badge/Java-21%20LTS-007396?logo=java)](https://openjdk.org/projects/jdk/21/)
 [![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4-6DB33F?logo=spring-boot)](https://spring.io/projects/spring-boot)
@@ -16,11 +19,11 @@
 
 ## Tentang Proyek
 
-FinLedger Engine adalah backend ledger **double-entry** yang dirancang untuk memenuhi skenario finansial nyata:
+Kiosq adalah aplikasi belanja toko sembako. Repo ini berisi backend-nya: zLedger, ledger **double-entry** yang mencatat setiap pembayaran, poin, pengembalian, dan pencairan ke toko. Di kode dan konfigurasi, backend ini masih memakai nama lama `finledger`.
 
-1. **Multi-Tender Payment** — Pelanggan membayar item dengan campuran saldo IDR dan A_Poin.
-2. **Flash Sale Redemption** — Tebasan voucher terbatas dengan A_Poin di bawah tekanan concurrency tinggi.
-3. **Earn Points (Asynchronous)** — Setiap Rp1.000 yang dibayar dengan IDR menghasilkan 1 A_Poin. Checkout menulis event ke outbox, Kafka mengantarnya, dan consumer mengkreditkan poin lewat jurnal `REWARD`. Refund menarik poin itu kembali.
+1. **Multi-Tender Payment** — Pelanggan membayar item dengan campuran saldo IDR dan poin.
+2. **Flash Sale Redemption** — Tebasan voucher terbatas dengan poin di bawah tekanan concurrency tinggi.
+3. **Earn Points (Asynchronous)** — Setiap Rp1.000 yang dibayar dengan IDR menghasilkan 1 poin. Checkout menulis event ke outbox, Kafka mengantarnya, dan consumer mengkreditkan poin lewat jurnal `REWARD`. Refund menarik poin itu kembali.
 4. **Ledger Audit** — Riwayat semua pergerakan saldo dan poin yang tidak pernah diubah (tidak ada DELETE/UPDATE pada entri ledger).
 5. **Merchant Settlement & Reconciliation** — Batch pendapatan merchant (gross − refund − fee), payout sebagai jurnal `SETTLEMENT`, plus rekonsiliasi saldo akun terhadap ledger.
 6. **Payment Proof Storage** — Unggah bukti bayar ke object storage (S3-compatible) dengan validasi magic bytes dan checksum SHA-256.
@@ -33,7 +36,7 @@ Proyek ini dibangun sebagai **Modular Monolith** dengan **Clean Architecture**, 
 ## Arsitektur & Struktur Paket
 
 ```
-com.alfagift.finledger
+finledger (paket utama)
 ├── domain          # Entities & Enums (Account, JournalTransaction, LedgerEntry, ...)
 ├── repository      # Spring Data JPA repositories
 ├── service         # Business logic interfaces + implementations
@@ -217,8 +220,8 @@ Mekanisme keamanan tambahan:
 
 | Method | Endpoint | Deskripsi | Status |
 |--------|----------|-----------|--------|
-| `POST` | `/api/v1/ledger/checkout` | Pembayaran multi-tender (IDR + A_Poin) | ✅ |
-| `POST` | `/api/v1/ledger/redeem` | Potong A_Poin langsung, tanpa cek voucher (ADMIN) | ✅ |
+| `POST` | `/api/v1/ledger/checkout` | Pembayaran multi-tender (IDR + poin) | ✅ |
+| `POST` | `/api/v1/ledger/redeem` | Potong poin langsung, tanpa cek voucher (ADMIN) | ✅ |
 | `GET` | `/api/v1/ledger/accounts/{accountId}/mutations` | Riwayat mutasi akun | ✅ |
 | `POST` | `/api/v1/ledger/accounts` | Buat akun ledger | ✅ |
 | `GET` | `/api/v1/ledger/accounts/{accountId}` | Detail akun | ✅ |
@@ -228,7 +231,7 @@ Mekanisme keamanan tambahan:
 | `GET` | `/api/v1/ledger/transactions` | Daftar transaksi (filter `referenceType`, `accountId`, `from`, `to`, dan `ownerId` untuk ADMIN) | ✅ |
 | `GET` | `/api/v1/ledger/transactions/{transactionId}` | Detail transaksi + entri debit/credit | ✅ |
 | `POST` | `/api/v1/ledger/transactions/{transactionId}/reverse` | Reversal via jurnal kompensasi (REFUND) | ✅ |
-| `POST` | `/api/v1/auth/register` | Registrasi user baru (CUSTOMER) beserta dompet IDR dan A_POIN | ✅ |
+| `POST` | `/api/v1/auth/register` | Registrasi user baru (CUSTOMER) beserta dompet IDR dan poin | ✅ |
 | `POST` | `/api/v1/auth/login` | Login → access + refresh token | ✅ |
 | `POST` | `/api/v1/auth/refresh` | Rotasi refresh token | ✅ |
 | `POST` | `/api/v1/auth/logout` | Cabut refresh token | ✅ |
@@ -369,7 +372,7 @@ Lihat `.github/workflows/ci.yml`
 
 ## Kontribusi
 
-Proyek ini adalah portofolio pribadi untuk lamaran kerja Backend Developer di GLI. Feedback, saran desain, dan pull request diterima untuk meningkatkan kualitas kode dan dokumentasi.
+Proyek ini adalah portofolio pribadi. Feedback, saran desain, dan pull request diterima untuk meningkatkan kualitas kode dan dokumentasi.
 
 1. Fork repositori
 2. Buat branch fitur (`git checkout -b fitur/nama-fitur`)
@@ -385,6 +388,4 @@ Proyek ini dibuat untuk portofolio. Tidak ada klien komersial yang terlibat.
 ---
 
 **Dibuat oleh:** Ridwan  
-**Target:** Backend Developer (Java) — PT Global Loyalty Indonesia  
-**Lokasi:** Yogyakarta  
 **Tanggal:** Oktober 2026
