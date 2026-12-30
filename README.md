@@ -1,390 +1,180 @@
-# FinLedger Engine
+# zLedger
 
-> **High-concurrency, double-entry ledger backend** simulating Alfagift's A-Poin and Multi-Tender payment system.
-> Built as a portfolio-grade backend engineering project for **PT Global Loyalty Indonesia (GLI)** — Yogyakarta.
+The backend of [Kiosq](https://github.com/ridwanafazn/finledger-pos), a demo grocery chain: one company, many
+stores, some of them franchised. It records every sale in a double-entry ledger, awards loyalty points
+through Kafka, and pays stores for what they sold.
 
 [![Java 21](https://img.shields.io/badge/Java-21%20LTS-007396?logo=java)](https://openjdk.org/projects/jdk/21/)
-[![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4-6DB33F?logo=spring-boot)](https://spring.io/projects/spring-boot)
+[![Spring Boot 4.2](https://img.shields.io/badge/Spring%20Boot-4.2-6DB33F?logo=spring-boot)](https://spring.io/projects/spring-boot)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis)](https://redis.io/)
 [![Apache Kafka](https://img.shields.io/badge/Kafka-3.5-231F2D?logo=apache-kafka)](https://kafka.apache.org/)
-[![Maven](https://img.shields.io/badge/Maven-3.10+-C71A36?logo=apache-maven)](https://maven.apache.org/)
 [![CI](https://img.shields.io/github/actions/workflow/status/ridwanafazn/zLedger/ci.yml?label=CI)](https://github.com/ridwanafazn/zLedger/actions/workflows/ci.yml)
-[![Security Scan](https://img.shields.io/github/actions/workflow/status/ridwanafazn/zLedger/security-scan.yml?label=security)](https://github.com/ridwanafazn/zLedger/actions/workflows/security-scan.yml)
 
----
+This is a portfolio project with made-up data. Planned work (splitting out services, search, tracing) is described
+in [docs/08_EXPANSION_DESIGN.md](docs/08_EXPANSION_DESIGN.md) and is not built yet.
 
-## Tentang Proyek
+## What it does
 
-FinLedger Engine adalah backend ledger **double-entry** yang dirancang untuk memenuhi skenario finansial nyata:
+- **Checkout with two tenders.** A customer pays with Rupiah, points, or both. Debits equal credits in every journal.
+- **Safe retries.** Sending the same `X-Idempotency-Key` again returns the first answer instead of charging twice.
+- **Orders that hold stock.** The server prices the basket and holds the goods for 15 minutes. Stock, order and ledger
+  change in one transaction, so 1,000 buyers after 100 items end in exactly 100 paid orders.
+- **Supply chain.** Purchase orders, receiving by batch, transfers from center to store, stock counts with approval, and
+  restock suggestions driven by stock events. The batch closest to expiry leaves first.
+- **Recalls.** Trace a batch to every place and order it reached, then pull it from all shelves in one step.
+- **Limited vouchers.** A row lock on the voucher keeps a quota of 5 at exactly 5, even with 20 people redeeming at once.
+- **Points through Kafka.** Checkout writes an event to an outbox table in the same transaction. A relay publishes it
+  in order per customer, and a consumer credits 1 point per Rp1,000. Messages that keep failing go to a dead-letter
+  topic, where an admin can list and replay them.
+- **Refunds** are new journals that reverse the original, including the points it earned. Orders can be
+  refunded item by item, and the parts always add up to what was paid. Entries are never edited.
+- **Store settlement.** Sales minus refunds minus the royalty in the store's franchise agreement, per period, paid out through the ledger.
+- **Reconciliation** compares every account balance with its ledger entries.
+- **Payment proofs** stored on disk or in S3, with file type and checksum checks.
 
-1. **Multi-Tender Payment** — Pelanggan membayar item dengan campuran saldo IDR dan A_Poin.
-2. **Flash Sale Redemption** — Tebasan voucher terbatas dengan A_Poin di bawah tekanan concurrency tinggi.
-3. **Earn Points (Asynchronous)** — Setiap Rp1.000 yang dibayar dengan IDR menghasilkan 1 A_Poin. Checkout menulis event ke outbox, Kafka mengantarnya, dan consumer mengkreditkan poin lewat jurnal `REWARD`. Refund menarik poin itu kembali.
-4. **Ledger Audit** — Riwayat semua pergerakan saldo dan poin yang tidak pernah diubah (tidak ada DELETE/UPDATE pada entri ledger).
-5. **Merchant Settlement & Reconciliation** — Batch pendapatan merchant (gross − refund − fee), payout sebagai jurnal `SETTLEMENT`, plus rekonsiliasi saldo akun terhadap ledger.
-6. **Payment Proof Storage** — Unggah bukti bayar ke object storage (S3-compatible) dengan validasi magic bytes dan checksum SHA-256.
-7. **Observability** — Metrik Prometheus (`/actuator/prometheus`) + dashboard Grafana yang di-provision otomatis.
+## Architecture
 
-Proyek ini dibangun sebagai **Modular Monolith** dengan **Clean Architecture**, mematuhi semua prinsip **SOLID**, dan siap untuk dokumentasi API produksi melalui **Springdoc OpenAPI 3 (Swagger UI)**.
-
----
-
-## Arsitektur & Struktur Paket
+A modular monolith. Package rules are enforced by ArchUnit tests.
 
 ```
-com.alfagift.finledger
-├── domain          # Entities & Enums (Account, JournalTransaction, LedgerEntry, ...)
-├── repository      # Spring Data JPA repositories
-├── service         # Business logic interfaces + implementations
-├── controller      # REST APIs (dokumentasikan via OpenAPI 3)
-└── infrastructure  # Kafka config, Redis config, AOP aspects (@Idempotent), Exceptions
+com.kiosq.zledger
+├── controller      REST API, documented with OpenAPI
+├── service         business rules
+├── repository      Spring Data JPA
+├── domain          entities and enums
+├── catalog, order, inventory, procurement, asset, franchise   modules that call each other through ports
+└── infrastructure  Kafka, outbox, security, idempotency, storage, errors
 ```
 
-### Aturan Teknis Ketat (dari PRD/TRD)
+| Layer | Technology |
+|---|---|
+| Language, framework | Java 21, Spring Boot 4.2, Hibernate 7 |
+| Database | PostgreSQL 16, migrations with Flyway |
+| Cache, tokens, idempotency | Redis 7 |
+| Events | Apache Kafka 3.5 (KRaft) |
+| Tests | JUnit, Mockito, Testcontainers, ArchUnit, k6 |
+| Monitoring | Prometheus, Grafana |
 
-| # | Aturan | Pelaksanaan |
-|---|--------|-------------|
-| 1 | **Double-Entry** | Jumlah DEBIT = Jumlah CREDIT untuk setiap `JournalTransaction` |
-| 2 | **Idempotency** | `@Idempotent` (AOP + Redis): kiriman ulang dengan `X-Idempotency-Key` yang sama mendapat respons pertama; checkout juga dicek ke jurnal bila Redis kosong |
-| 3 | **Concurrency** | `LockModeType.PESSIMISTIC_WRITE` pada akun dalam transaksi |
-| 4 | **Immutability** | Tidak ada DELETE/UPDATE pada `LedgerEntry`; reversal via compensating entry |
+Decisions and their trade-offs are in [docs/ADR](docs/ADR/).
 
----
+## Run it locally
 
-## Teknologi
-
-| Layer | Teknologi | Versi |
-|-------|-----------|-------|
-| Bahasa | Java | 21 LTS |
-| Framework | Spring Boot | 3.4 |
-| Database | PostgreSQL | 16 |
-| Idempotency / Token | Redis (klien Redisson) | 7 / 3.33 |
-| Locking | PostgreSQL row lock (`PESSIMISTIC_WRITE`) | — |
-| Message Broker | Apache Kafka (`cp-kafka` 7.5.0) | 3.5 (KRaft) |
-| API Docs | Springdoc OpenAPI | 2.7.0 |
-| Migrasi DB | Flyway | 10.17.1 |
-| Build | Maven | 3.10+ |
-| Pengujian | JUnit 5, Mockito, Testcontainers | 1.21.x |
-
----
-
-## Memulai Proyek (Local Development)
-
-### Prasyarat
-
-Pastikan berikut terpasang:
+You need Java 21, Maven 3.9 or newer, and Docker.
 
 ```bash
-java --version      # Java 21 LTS
-mvn --version       # Maven 3.10+
-docker --version    # Docker Desktop
-docker compose version
-```
-
-### 1. Clone repositori
-
-```bash
-git clone https://github.com/ridwanafazn/zLedger.git
-cd zLedger
-```
-
-### 2. Siapkan environment
-
-```bash
+git clone https://github.com/ridwanafazn/zLedger.git && cd zLedger
 cp .env.example .env
-# Ubah .env bila perlu (nilai bawaan cukup untuk development)
-```
-
-### 3. Jalankan infrastruktur (PostgreSQL, Redis, Kafka, S3Mock, Prometheus, Grafana)
-
-```bash
-docker compose up -d
-```
-
-Periksa kesehatan container:
-
-```bash
-docker compose ps
-```
-
-| Service | URL / Port | Kredensial |
-|---|---|---|
-| PostgreSQL | `localhost:5432` | `finledger` / `finledger_dev_secret` |
-| Redis | `localhost:6379` | — |
-| Kafka | `localhost:9092` | — |
-| S3Mock (object storage) | `http://localhost:9091` | — |
-| Prometheus | http://localhost:9090 | — |
-| Grafana | http://localhost:3000 | `admin` / `admin` |
-
-> Bukti bayar dapat memakai filesystem lokal (`STORAGE_TYPE=local`, default) atau
-> S3-compatible: `STORAGE_TYPE=s3 STORAGE_ENDPOINT=http://localhost:9091 STORAGE_ACCESS_KEY=foo STORAGE_SECRET_KEY=bar`.
-> MinIO dapat dipakai dengan endpoint `http://localhost:9000` (API sama).
-
-### 4. Build dan jalankan aplikasi
-
-```bash
-mvn clean install
+docker compose up -d        # PostgreSQL, Redis, Kafka, S3Mock, Prometheus, Grafana
 mvn spring-boot:run
 ```
 
-Aplikasi akan berjalan di `http://localhost:8080`.
+| What | Where |
+|---|---|
+| API | http://localhost:8080/api/v1 |
+| Swagger UI | http://localhost:8080/swagger-ui.html |
+| Health and metrics | http://localhost:8081/actuator/health and `/actuator/prometheus` |
+| Prometheus, Grafana | http://localhost:9090, http://localhost:3000 (`admin` / `admin`) |
 
-### 5. Akses dokumentasi API (Swagger UI)
+The app starts without Kafka too. Checkout keeps working, and points arrive once Kafka is reachable.
 
-Buka di browser:
+To keep payment proofs in S3Mock instead of on disk, set `STORAGE_TYPE=s3`,
+`STORAGE_ENDPOINT=http://localhost:9091`, `STORAGE_ACCESS_KEY=foo` and `STORAGE_SECRET_KEY=bar`.
 
-```
-http://localhost:8080/swagger-ui.html
-```
-
-OpenAPI JSON tersedia di:
-
-```
-http://localhost:8080/v3/api-docs
-```
-
-### 6. Observability
+## Roles
 
 ```bash
-# metrik mentah (format Prometheus)
-curl http://localhost:8080/actuator/prometheus
-
-# target scrape & query
-open http://localhost:9090
-
-# dashboard "FinLedger Engine — Overview" (auto-provisioned)
-open http://localhost:3000
+curl -X POST http://localhost:8080/api/v1/auth/login -H "Content-Type: application/json" \
+  -d '{"username":"customer","password":"customer123"}'
 ```
 
-Dashboard memuat: request rate, latency p95/p99, error 5xx, TPS checkout,
-batch settlement (created/paid/rejected), nilai payout, rekonsiliasi, unggahan
-bukti bayar, JVM heap, dan koneksi HikariCP.
+Send the `accessToken` as `Authorization: Bearer <token>`.
 
-Alert rules tersedia di `observability/alert-rules.yml` (8 aturan) dan dapat
-dilihat di `http://localhost:9090/alerts` — termasuk rekonsiliasi berselisih,
-settlement ditolak, lonjakan penolakan bukti bayar, 5xx tinggi, dan pool DB jenuh.
+| Role | Tied to | Can do today |
+|---|---|---|
+| `CUSTOMER` | own wallet | Order, pay, ask for refunds, redeem vouchers, see own transactions |
+| `FRANCHISE_OWNER` | franchised stores | See stock, sales, royalty and payouts of their stores |
+| `STORE_STAFF` | stores | Prepare and hand over orders; receive transfers; count stock; swap gas cylinders and water gallons |
+| `DC_STAFF` | distribution centers | Receive purchases by batch; dispatch transfers; count stock |
+| `PROCUREMENT` | nothing | Products, places, suppliers, purchase orders, transfers, restock rules, recalls; approve stock counts |
+| `ADMIN` | everything | Users, vouchers, refunds, settlement, reconciliation, operations |
 
----
+Stock on hand drops when goods are handed over; until then a paid order keeps them reserved.
 
-## Autentikasi & Otorisasi
+Demo accounts: `customer` / `customer123`, `merchant` / `merchant123` (a franchise owner who can also shop) and
+`admin` / `admin123`. On the public server `admin` is read-only: it can open everything and run the two proof
+tests, and any other write returns `403 READ_ONLY_ACCOUNT`. The owner has a separate admin account.
 
-Semua endpoint (kecuali registrasi, login, refresh, logout, dan dokumentasi) memerlukan JWT.
+- Passwords are hashed with BCrypt. Refresh tokens work once and live in Redis.
+- Disabling a user or changing their roles revokes their tokens at once.
+- Ten wrong passwords in five minutes for one username and IP address return `429`.
+- Public sign-up always creates a `CUSTOMER` with a demo wallet.
+
+## API
+
+Everything is under `/api/v1`. Full request and response shapes are in Swagger and
+[docs/03_API_CONTRACTS.md](docs/03_API_CONTRACTS.md).
+
+| Area | Endpoints | Who |
+|---|---|---|
+| Sign-in | `POST /auth/register`, `/login`, `/refresh`, `/logout`, `/change-password`, `GET /auth/me` | public; `/me` needs a token |
+| Ledger | `POST /ledger/checkout`, `GET /ledger/accounts`, `/accounts/{id}`, `/accounts/{id}/balance`, `/accounts/{id}/mutations`, `/transactions`, `/transactions/{id}` | customer (own data), admin |
+| Ledger changes | `POST /ledger/accounts`, `PATCH /ledger/accounts/{id}/status`, `POST /ledger/redeem`, `/ledger/transactions/{id}/reverse` | admin |
+| Orders | `POST /orders`, `/orders/{id}/pay`, `/cancel`, `/refunds`; `GET /orders`, `/orders/{id}` | customer (own); admin can read |
+| Store orders | `GET /store-orders`, `POST /store-orders/{id}/status` | store staff (own stores), admin |
+| Refund decisions | `GET /refunds`, `POST /refunds/{id}/approve`, `/reject` | admin |
+| Vouchers | `GET /vouchers`, `/vouchers/mine`, `/vouchers/{id}`, `POST /vouchers/{id}/redeem` | signed in |
+| Voucher management | `POST /vouchers`, `PATCH /vouchers/{id}/status` | admin |
+| Payment proofs | `POST /payment-proofs`, `/presign`, `/{id}/complete`, `GET /payment-proofs`, `/{id}`, `/{id}/content` | customer (own data), admin |
+| Users | `GET /users`, `/users/{id}`, `POST /users`, `PUT /users/{id}/roles`, `PATCH /users/{id}/status`, `POST /users/{id}/password-reset` | admin |
+| Catalog | `GET /products`, `/products/{sku}`, `/products/{sku}/availability` | signed in |
+| Catalog changes | `POST /products`, `PATCH /products/{sku}` | procurement, admin |
+| Locations | `GET /locations`, `/locations/search`, `/locations/{id}` | signed in |
+| Location changes | `POST /locations`, `PATCH /locations/{id}` | procurement, admin |
+| Stock | `GET /stock`, `/stock/movements` | staff and franchise owners (own places), procurement, admin |
+| Stock changes | `POST /stock/opening`; `POST /stock/reconciliation` | procurement, admin; admin only |
+| Suppliers, restock | `/suppliers`, `/replenishment/rules`, `/replenishment/suggestions` | procurement, admin |
+| Purchase orders | `/purchase-orders`, `/{id}/place`, `/cancel`, `/close`; `/{id}/receipts` | procurement, admin; center staff receive |
+| Transfers | `/stock-transfers`, `/{id}/cancel`; `/{id}/dispatch`; `/{id}/receive` | procurement, admin; center staff send; store staff receive |
+| Batches, recalls | `GET /stock/lots`, `/stock/quarantine`; `/lots`, `/lots/{id}/trace`, `/recalls` | same as stock; procurement, admin |
+| Stock counts | `/stock-counts`, `/{id}/items`, `/submit`; `/{id}/approve`, `/reject` | staff; procurement, admin |
+| Cylinders, gallons | `/assets`, `/assets/swaps`, `/returns`, `/refills`, `/moves`, `/retirements` | staff, procurement, admin |
+| Franchise | `GET /franchise/stores/{id}`, `/{id}/settlements`; `POST /franchise/agreements` | owner (own stores), admin; admin |
+| Settlement | `GET /settlements/preview`, `/settlements`, `/settlements/{id}`, `POST /settlements`, `/{id}/pay`, `/{id}/cancel` | admin |
+| Reconciliation | `POST /reconciliation/runs`, `GET /reconciliation/runs`, `/runs/{id}` | admin |
+| Operations | `GET /admin/metrics`, `/admin/outbox`, `/admin/outbox/summary`, `/admin/idempotency`, `/admin/dead-letters`, `POST /admin/dead-letters/replay`, `/admin/proofs/voucher-race` | admin |
+
+- Money-moving requests need an `X-Idempotency-Key`. The same key with a different body, or while the first request is
+  still running, returns `409`.
+- Errors use RFC 7807 (`application/problem+json`) with an `errorCode`.
+- Every response carries an `X-Request-ID`, which also appears in the logs.
+
+## Tests
 
 ```bash
-# 0) Registrasi pengguna baru (role otomatis CUSTOMER)
-curl -X POST http://localhost:8080/api/v1/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"username":"budi","password":"rahasia123","email":"budi@example.com"}'
-
-# 1) Login
-curl -X POST http://localhost:8080/api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin123"}'
-
-# 2) Gunakan token
-curl http://localhost:8080/api/v1/ledger/accounts \
-  -H "Authorization: Bearer <accessToken>"
+mvn test      # unit tests, no Docker needed
+mvn verify    # adds integration tests; PostgreSQL, Redis, Kafka and S3Mock start by themselves
 ```
 
-> Sejak Fase H, user disimpan di tabel `app_users` (BCrypt). Tiga akun demo
-> di-seed sekali saat startup bila belum ada, dan **tidak** menimpa user yang
-> sudah tersimpan. Password seed dapat ditimpa lewat environment
-> (`ADMIN_PASSWORD`, dst) dan `JWT_SECRET`.
+Load tests live in [loadtest/](loadtest/) and measured results in
+[docs/05_LOAD_TEST_PROOFS.md](docs/05_LOAD_TEST_PROOFS.md).
 
-| Role | Akun demo | Izin |
-|------|-----------|------|
-| `ADMIN` | `admin` / `admin123` | Semua endpoint, termasuk kelola user (`/api/v1/users/**`) |
-| `MERCHANT` | `merchant` / `merchant123` | Checkout & redeem voucher |
-| `CUSTOMER` | `customer` / `customer123` | Checkout & redeem voucher, baca data miliknya |
+## Deploy
 
-Mekanisme keamanan tambahan:
+GitHub Actions tests every push. On `main` it also builds the image, scans it for known vulnerabilities and
+publishes it to GitHub Container Registry. Deploying is a manual workflow that runs `deploy/release.sh` on the
+server: back up, test the backup by restoring it, switch versions, and go back if the new one is not healthy.
+See [deploy/README.md](deploy/README.md).
 
-- Password di-hash **BCrypt**, tidak pernah dikembalikan API.
-- Refresh token **opaque + rotasi sekali pakai** di Redis.
-- Lupa password: admin membuat password sementara (`POST /users/{id}/password-reset`). Password itu tidak bisa
-  dipakai masuk, hanya untuk membuat password baru lewat `POST /auth/change-password`.
-- Menonaktifkan user (`PATCH /users/{id}/status`) mencabut **semua** refresh token
-  dan menandai access token aktif sebagai dicabut (Redis), sehingga akses berhenti
-  seketika — bukan menunggu JWT kedaluwarsa.
-- Registrasi publik tidak dapat memilih role (cegah privilege escalation). Dompetnya dibuat dalam transaksi yang sama, dengan saldo awal demo dari `WELCOME_BALANCE_IDR` (500.000) dan `WELCOME_BALANCE_POINTS` (5.000); isi `0` untuk mematikannya. Akun demo `customer` dan `merchant` mendapat dompet yang sama saat aplikasi dinyalakan, bila belum punya.
+## More documentation
 
-> Di Swagger UI, klik **Authorize** dan tempel `accessToken` (tanpa kata `Bearer`) untuk mencoba endpoint terproteksi.
-> Endpoint yang memakai kunci idempotency menampilkan kolom `X-Idempotency-Key`; isi teks unik per aksi.
-> Error 401/403 juga berformat RFC 7807.
+| Document | Contents (mostly in Indonesian) |
+|---|---|
+| [docs/02_ARCHITECTURE_DB.md](docs/02_ARCHITECTURE_DB.md) | Architecture and database |
+| [docs/03_API_CONTRACTS.md](docs/03_API_CONTRACTS.md) | API contract |
+| [docs/05_LOAD_TEST_PROOFS.md](docs/05_LOAD_TEST_PROOFS.md) | Load test results |
+| [docs/07_PROGRESS_LOG.md](docs/07_PROGRESS_LOG.md) | Progress log |
+| [docs/08_EXPANSION_DESIGN.md](docs/08_EXPANSION_DESIGN.md) | What comes next |
+| [docs/ADR](docs/ADR/) | Decisions |
 
-## Endpoint API (Ringkasan)
-
-| Method | Endpoint | Deskripsi | Status |
-|--------|----------|-----------|--------|
-| `POST` | `/api/v1/ledger/checkout` | Pembayaran multi-tender (IDR + A_Poin) | ✅ |
-| `POST` | `/api/v1/ledger/redeem` | Potong A_Poin langsung, tanpa cek voucher (ADMIN) | ✅ |
-| `GET` | `/api/v1/ledger/accounts/{accountId}/mutations` | Riwayat mutasi akun | ✅ |
-| `POST` | `/api/v1/ledger/accounts` | Buat akun ledger | ✅ |
-| `GET` | `/api/v1/ledger/accounts/{accountId}` | Detail akun | ✅ |
-| `GET` | `/api/v1/ledger/accounts/{accountId}/balance` | Inquiry saldo | ✅ |
-| `PATCH` | `/api/v1/ledger/accounts/{accountId}/status` | Ubah status (ACTIVE/SUSPENDED/CLOSED) | ✅ |
-| `GET` | `/api/v1/ledger/accounts` | Cari akun (filter + pagination) | ✅ |
-| `GET` | `/api/v1/ledger/transactions` | Daftar transaksi (filter `referenceType`, `accountId`, `from`, `to`, dan `ownerId` untuk ADMIN) | ✅ |
-| `GET` | `/api/v1/ledger/transactions/{transactionId}` | Detail transaksi + entri debit/credit | ✅ |
-| `POST` | `/api/v1/ledger/transactions/{transactionId}/reverse` | Reversal via jurnal kompensasi (REFUND) | ✅ |
-| `POST` | `/api/v1/auth/register` | Registrasi user baru (CUSTOMER) beserta dompet IDR dan A_POIN | ✅ |
-| `POST` | `/api/v1/auth/login` | Login → access + refresh token | ✅ |
-| `POST` | `/api/v1/auth/refresh` | Rotasi refresh token | ✅ |
-| `POST` | `/api/v1/auth/logout` | Cabut refresh token | ✅ |
-| `POST` | `/api/v1/auth/change-password` | Ganti password (atau password sementara), sesi lama dicabut, sesi baru dikembalikan | ✅ |
-| `GET` | `/api/v1/auth/me` | Profil user dari database | ✅ |
-| `POST` | `/api/v1/users` | Buat user dengan role apa pun, beserta dompet kecuali ADMIN (ADMIN) | ✅ |
-| `GET` | `/api/v1/users` | Cari user (role/status/teks + pagination, ADMIN) | ✅ |
-| `GET` | `/api/v1/users/{userId}` | Detail user (ADMIN) | ✅ |
-| `PATCH` | `/api/v1/users/{userId}/status` | Aktifkan/nonaktifkan user (ADMIN) | ✅ |
-| `POST` | `/api/v1/users/{userId}/password-reset` | Buat password sementara, ditampilkan sekali (ADMIN) | ✅ |
-| `POST` | `/api/v1/vouchers` | Buat voucher (ADMIN) | ✅ |
-| `GET` | `/api/v1/vouchers` | Katalog voucher (filter + pagination) | ✅ |
-| `GET` | `/api/v1/vouchers/{voucherId}` | Detail voucher | ✅ |
-| `PATCH` | `/api/v1/vouchers/{voucherId}/status` | Aktifkan/nonaktifkan voucher (ADMIN) | ✅ |
-| `POST` | `/api/v1/vouchers/{voucherId}/redeem` | Redeem voucher kuota terbatas | ✅ |
-| `GET` | `/api/v1/settlements/preview` | Simulasi settlement merchant (gross/refund/fee/net, ADMIN) | ✅ |
-| `POST` | `/api/v1/settlements` | Buat batch settlement PENDING (ADMIN) | ✅ |
-| `GET` | `/api/v1/settlements` | Daftar batch settlement (filter merchant/status, ADMIN) | ✅ |
-| `GET` | `/api/v1/settlements/{settlementId}` | Detail batch + rincian jurnal (ADMIN) | ✅ |
-| `POST` | `/api/v1/settlements/{settlementId}/pay` | Payout via jurnal `SETTLEMENT` (ADMIN) | ✅ |
-| `POST` | `/api/v1/settlements/{settlementId}/cancel` | Batalkan batch PENDING (ADMIN) | ✅ |
-| `POST` | `/api/v1/reconciliation/runs` | Jalankan rekonsiliasi saldo vs ledger (ADMIN) | ✅ |
-| `GET` | `/api/v1/reconciliation/runs` | Riwayat rekonsiliasi (ADMIN) | ✅ |
-| `GET` | `/api/v1/reconciliation/runs/{runId}` | Detail run + temuan (ADMIN) | ✅ |
-| `POST` | `/api/v1/payment-proofs` | Unggah bukti bayar (multipart, CUSTOMER/MERCHANT/ADMIN) | ✅ |
-| `GET` | `/api/v1/payment-proofs?transactionId=` | Daftar bukti bayar per transaksi | ✅ |
-| `GET` | `/api/v1/payment-proofs/{proofId}` | Metadata bukti + `presignedUrl` (bila S3) | ✅ |
-| `GET` | `/api/v1/payment-proofs/{proofId}/content` | Streaming isi file bukti bayar | ✅ |
-| `DELETE` | `/api/v1/payment-proofs/{proofId}` | Hapus bukti bayar + blob (ADMIN) | ✅ |
-| `POST` | `/api/v1/payment-proofs/presign` | Presigned upload untuk file besar (URL PUT) | ✅ |
-| `POST` | `/api/v1/payment-proofs/{proofId}/complete` | Verifikasi objek hasil presigned upload | ✅ |
-| `POST` | `/api/v1/payment-proofs/retention/run` | Jalankan retensi manual (ADMIN) | ✅ |
-| `GET` | `/api/v1/admin/outbox` | Daftar event outbox (ADMIN) | ✅ |
-| `GET` | `/api/v1/admin/outbox/summary` | Jumlah event outbox per status (ADMIN) | ✅ |
-| `GET` | `/api/v1/admin/idempotency?key=` | Isi cache untuk satu key (ADMIN) | ✅ |
-
-**Kontrak lintas-endpoint:**
-- `POST`/`PATCH` wajib `X-Idempotency-Key`. Retry identik mengembalikan respons sukses yang sama (cached). Payload berbeda, atau kiriman pertama masih diproses → `409`.
-- Semua error berformat **RFC 7807** (`application/problem+json`) dengan `type`, `title`, `detail`, `instance`, `errorCode`.
-- Setiap respons menyertakan `X-Request-ID` (dipakai juga di log).
-- Metrik checkout tersedia di `/actuator/metrics/ledger.checkout`.
-- CORS diaktifkan untuk `http://localhost:3000` dan `http://localhost:5173` (atur via `CORS_ALLOWED_ORIGINS`).
-- Reversal tidak mengubah transaksi asal; dibuat jurnal `REFUND` dengan entri kompensasi (`debit ↔ credit`).
-- Settlement: `net = gross − refund − fee`, periode `[start, end)`, payout = jurnal `SETTLEMENT` (DEBIT merchant sebesar net + fee, CREDIT akun clearing sebesar net, CREDIT akun pendapatan `system-fee` sebesar fee). Periode bertumpuk dan payout ganda → `409`. Periode baru bisa ditutup 60 detik setelah berakhir (`SETTLEMENT_CLOSE_DELAY`), supaya pembayaran yang masih diproses tidak terlewat. Batch yang dibayar sebelum Fase R tidak diubah: fee-nya masih ada di saldo merchant.
-
----
-
-## Dokumentasi Desain
-
-| Dokumen | Isi |
-|---------|-----|
-| [`docs/01_PRODUCT_VISION_TRD.md`](docs/01_PRODUCT_VISION_TRD.md) | Visi produk & technical requirements |
-| [`docs/02_ARCHITECTURE_DB.md`](docs/02_ARCHITECTURE_DB.md) | Arsitektur modular monolith & desain database |
-| [`docs/03_API_CONTRACTS.md`](docs/03_API_CONTRACTS.md) | Kontrak API, idempotency, RFC 7807 |
-| [`docs/04_AGENT_TASKS.md`](docs/04_AGENT_TASKS.md) | Roadmap eksekusi & status sprint |
-| [`docs/05_LOAD_TEST_PROOFS.md`](docs/05_LOAD_TEST_PROOFS.md) | Bukti konkurensi & performa |
-| [`docs/ADR/`](docs/ADR/) | Architecture Decision Records |
-| [`docs/BLOB_STORAGE_DECISION.md`](docs/BLOB_STORAGE_DECISION.md) | Keputusan blob storage & bukti bayar (Fase J) |
-| [`PRD TRD.md`](PRD%20TRD.md) | Product & Technical Requirements (historis) |
-| [`ERD.md`](ERD.md) | Entity Relationship Diagram |
-| [`docs/portfolio/`](docs/portfolio/) | Teks dan gambar untuk halaman portofolio |
-| [`BUILD_MANIFEST.md`](BUILD_MANIFEST.md) | Bukti progres & roadmap |
-
----
-
-## Pengujian
-
-```bash
-# Unit test (Mockito, MockMvc) — tidak butuh Docker
-mvn test
-
-# Integration test dengan Testcontainers (PostgreSQL) — butuh Docker
-# PostgreSQL dan Redis dinyalakan sendiri, tidak perlu docker compose
-mvn verify
-```
-
-> Unit test dijalankan oleh Surefire; integration test (`*IntegrationTest`) oleh Failsafe
-> pada fase `verify`, sehingga `mvn test` tetap hijau tanpa Docker.
-
-### Load test & static analysis
-
-```bash
-# Harness konkurensi lokal (butuh aplikasi + docker compose aktif)
-powershell -ExecutionPolicy Bypass -File loadtest/local-loadtest.ps1 -Parallel 50
-
-# Skrip k6 (jika tersedia)
-k6 run -e VUS=50 -e ITERATIONS=200 loadtest/k6/flash-sale.js
-
-# Laporan SpotBugs (dihasilkan saat mvn verify)
-mvn -DskipTests verify
-# → target/spotbugsXml.xml
-
-# OWASP Dependency-Check (advisory, unduh database NVD)
-mvn -Psecurity-scan -DskipTests verify
-```
-
-Hasil pengukuran nyata (flash sale race, retry storm, outbox) ada di
-[`docs/05_LOAD_TEST_PROOFS.md`](docs/05_LOAD_TEST_PROOFS.md).
-
-Laporan test tersimpan di `target/surefire-reports/`.
-
----
-
-## Docker (Production)
-
-### Bangun image
-
-```bash
-docker build -t finledger-engine:1.0.0 .
-```
-
-### Jalankan
-
-```bash
-docker run -p 8080:8080 --env-file .env finledger-engine:1.0.0
-```
-
-### Docker Compose (infrastruktur saja)
-
-```bash
-docker compose up -d
-```
-
----
-
-## CI/CD
-
-Setiap push dan pull request ke `main` / `develop` akan memicu pipeline GitHub Actions:
-
-1. Build Maven (`mvn clean verify`)
-2. Test dengan PostgreSQL, Redis, dan S3Mock dari Testcontainers
-3. Unggah laporan test, SpotBugs, dan JaCoCo
-4. Bangun image Docker (hanya push ke `main`)
-
-Lihat `.github/workflows/ci.yml`
-
----
-
-## Kontribusi
-
-Proyek ini adalah portofolio pribadi untuk lamaran kerja Backend Developer di GLI. Feedback, saran desain, dan pull request diterima untuk meningkatkan kualitas kode dan dokumentasi.
-
-1. Fork repositori
-2. Buat branch fitur (`git checkout -b fitur/nama-fitur`)
-3. Commit mengikuti conventional commits (`feat:`, `fix:`, `docs:`, ...)
-4. Buka pull request
-
----
-
-## Lisensi
-
-Proyek ini dibuat untuk portofolio. Tidak ada klien komersial yang terlibat.
-
----
-
-**Dibuat oleh:** Ridwan  
-**Target:** Backend Developer (Java) — PT Global Loyalty Indonesia  
-**Lokasi:** Yogyakarta  
-**Tanggal:** Oktober 2026
+Made by Ridwan.

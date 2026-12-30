@@ -1,7 +1,7 @@
 # 01. Product Vision & Technical Requirements (PRD & TRD)
 
 ## 1. Product Vision: The "FinLedger Engine"
-**FinLedger Engine** is a production-grade, double-entry ledger backend designed to simulate the core transactional engine of a massive retail ecosystem (like Alfagift). 
+**FinLedger Engine** is a production-grade, double-entry ledger backend designed to simulate the core transactional engine of a large grocery retail chain. 
 It focuses on achieving zero data-inconsistency during high-concurrency scenarios (e.g., Flash Sales, Multi-Tender Checkouts) while maintaining a strict, append-only financial audit trail.
 
 ## 2. The "Mobile-First" Backend Promise
@@ -19,7 +19,7 @@ This API is designed to make iOS and Android developers smile:
 - **Testing:** JUnit 5, Mockito, Testcontainers (PostgreSQL, Redis, S3Mock).
 - **Deployment:** Docker, CI (GitHub Actions), single VPS via Docker Compose and Caddy (see `deploy/README.md`).
 
-## 4. Key Business Use Cases (The "Alfagift" Scenarios)
+## 4. Key Business Use Cases (Retail Scenarios)
 1. **Multi-Tender Checkout:** Combining IDR (Fiat) and A-Poin (Loyalty Points) in a single atomic transaction.
 2. **High-Concurrency Flash Sale:** Safely redeeming limited vouchers using A-Poin without race conditions or overselling.
 3. **Async Point Earning:** 1 point per Rp1.000 paid with IDR, credited via Kafka without blocking the main checkout thread, and revoked on refund.

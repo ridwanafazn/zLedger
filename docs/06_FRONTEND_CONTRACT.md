@@ -38,7 +38,7 @@ Aturan untuk frontend:
 | Riwayat mutasi (infinite scroll) | `GET /accounts/{id}/mutations?page=&size=` |
 | Daftar transaksi + filter tanggal/jenis | `GET /transactions?referenceType=&accountId=&ownerId=&from=&to=&page=&size=` |
 | Detail transaksi | `GET /transactions/{id}` |
-| Checkout multi-tender | `POST /ledger/checkout` |
+| Belanja | `POST /orders`, lalu `POST /orders/{id}/pay` |
 | Redeem voucher | `POST /vouchers/{voucherId}/redeem` |
 | Ajukan refund (admin) | `POST /transactions/{id}/reverse` |
 | Manajemen akun (admin) | `POST /accounts`, `PATCH /accounts/{id}/status` |
@@ -92,6 +92,13 @@ Origin yang diizinkan diatur dengan `CORS_ALLOWED_ORIGINS`
 | Upload bukti bayar | ✅ (`POST /api/v1/payment-proofs`, multipart + checksum SHA-256) |
 | Upload bukti bayar besar | ✅ (`POST /api/v1/payment-proofs/presign` → PUT → `/{id}/complete`) |
 | Unduh bukti bayar | ✅ (`GET /api/v1/payment-proofs/{id}/content`, atau `presignedUrl` bila S3) |
+| Supplier dan pembelian | ✅ `/pusat/supplier`, `/pusat/po`, `/dc/penerimaan` |
+| Pengiriman DC ke toko | ✅ `/dc/pengiriman`, `/toko/penerimaan` |
+| Isi ulang otomatis | ✅ `/pusat/restock` |
+| Opname | ✅ `/toko/opname`, `/dc/opname` |
+| Lacak dan tarik batch | ✅ `/pusat/penarikan` |
+| Tabung dan galon | ✅ `/toko/tabung` |
+| Pemilik waralaba | ✅ `/waralaba` |
 | Notifikasi/websocket status pembayaran | ❌ belum |
 
 ## 6. Checklist Integrasi FE
@@ -103,7 +110,7 @@ Tanda centang berarti API-nya siap dipakai, bukan berarti layarnya sudah ada di 
 - [x] Pagination mutasi
 - [x] Filter transaksi (jenis, akun, rentang tanggal)
 - [x] Detail transaksi dengan verifikasi `balanced`
-- [x] Checkout & redeem (idempotent)
+- [x] Pesanan, pembayaran & penukaran voucher (idempotent)
 - [x] Reversal (admin)
 - [x] CORS
 - [x] Error contract konsisten + correlation ID
