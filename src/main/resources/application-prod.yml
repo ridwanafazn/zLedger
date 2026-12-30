@@ -37,7 +37,7 @@ server:
 logging:
   level:
     root: WARN
-    com.alfagift.finledger: INFO
+    com.kiosq.zledger: INFO
     org.springframework.kafka: ERROR
 
 management:
