@@ -204,6 +204,17 @@ Jadwalkan lewat cron (`crontab -e`), tiap hari jam 02.00:
 Backup di VPS yang sama hilang bila VPS-nya hilang. Isi `BACKUP_REMOTE` dengan tujuan rclone untuk menyalinnya keluar.
 Isi Redis (sesi masuk dan kunci idempotency) tidak dibackup: setelah VPS dibangun ulang, pengguna cukup masuk lagi.
 
+### Merekam JFR
+
+Di image Alpine ini JFR gagal menulis file hasilnya (`Unable to complete I/O operation`; terlihat di Docker Desktop, belum dicoba di VPS).
+Rekaman mentahnya tetap utuh, jadi simpan foldernya dengan menambahkan ini ke `JAVA_TOOL_OPTIONS`:
+
+```
+-XX:FlightRecorderOptions=repository=/tmp/jfr,preserve-repository=true -XX:StartFlightRecording=delay=60s,duration=60s,settings=profile
+```
+
+Salin keluar sebelum container dibuat ulang: `docker compose cp app:/tmp/jfr ./jfr`, lalu buka file `.jfr` di dalamnya.
+
 ## VPS yang sudah punya Caddy (port 80/443 terpakai)
 
 Bila VPS sudah menjalankan reverse proxy lain, jangan jalankan service `caddy` di stack ini.

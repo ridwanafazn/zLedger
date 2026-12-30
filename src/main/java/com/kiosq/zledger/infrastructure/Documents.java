@@ -34,10 +34,11 @@ public final class Documents {
         return LocalDateTime.ofInstant(date.atStartOfDay(JAKARTA).toInstant(), ZoneOffset.UTC);
     }
 
+    /** Delapan karakter: dengan enam, nomor kembar sudah muncul pada 35.000 pesanan sehari. */
     public static String number(String prefix) {
         StringBuilder number = new StringBuilder(prefix).append('-')
                 .append(today().format(DateTimeFormatter.ofPattern("yyMMdd"))).append('-');
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 8; i++) {
             number.append(ALPHABET[RANDOM.nextInt(ALPHABET.length)]);
         }
         return number.toString();

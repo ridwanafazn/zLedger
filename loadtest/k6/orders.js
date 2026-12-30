@@ -9,6 +9,8 @@ import { Counter } from 'k6/metrics';
  *   MODE=race    1.000 akun berebut 100 barang di satu toko: tepat 100 yang boleh berhasil.
  *   MODE=steady  belanja biasa, 1 sampai 3 jenis barang di toko acak.
  *
+ *   MODE=steady RATE=30   30 pesanan per detik, seberapa pun lambatnya server, setelah pemanasan WARMUP. Untuk membandingkan versi.
+ *
  *   k6 run -e MODE=race -e OWNER_ADMIN_PASSWORD=... loadtest/k6/orders.js
  */
 const BASE = `${__ENV.BASE_URL || 'http://localhost:8080'}/api/v1`;
@@ -17,6 +19,13 @@ const BUYERS = Number(__ENV.BUYERS || (RACE ? 1000 : 200));
 const STOCK = 100;
 const VUS = Number(__ENV.VUS || (RACE ? 200 : 30));
 
+const RATE = Number(__ENV.RATE || 0);
+const WARMUP = __ENV.WARMUP || '30s';
+const at = (rate, duration, more) => (
+  { executor: 'constant-arrival-rate', rate, timeUnit: '1s', duration, preAllocatedVUs: 100, maxVUs: 300, ...more });
+// Dengan RATE, pemanasan tidak ikut dihitung.
+const measured = RATE ? 'scenario:orders,' : '';
+
 const paid = new Counter('orders_paid');
 const soldOut = new Counter('orders_sold_out');
 const broke = new Counter('orders_without_balance');
@@ -24,7 +33,7 @@ const other = new Counter('orders_failed');
 
 export const options = {
   setupTimeout: '5m',
-  scenarios: {
+  scenarios: RATE ? { warmup: at(RATE, WARMUP), orders: at(RATE, __ENV.DURATION || '45s', { startTime: WARMUP }) } : {
     orders: RACE
       ? { executor: 'per-vu-iterations', vus: VUS, iterations: BUYERS / VUS, maxDuration: '2m' }
       : { executor: 'constant-vus', vus: VUS, duration: __ENV.DURATION || '30s' },
@@ -33,7 +42,7 @@ export const options = {
     orders_failed: ['count==0'],
     ...(RACE
       ? { orders_paid: [`count==${STOCK}`], orders_sold_out: [`count==${BUYERS - STOCK}`] }
-      : { 'http_req_duration{name:order}': ['p(95)<500'], 'http_req_duration{name:pay}': ['p(95)<500'] }),
+      : { [`http_req_duration{${measured}name:order}`]: ['p(95)<500'], [`http_req_duration{${measured}name:pay}`]: ['p(95)<500'] }),
   },
   summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'max'],
 };
@@ -81,6 +90,8 @@ export function setup() {
 }
 
 export default function ({ tokens, stores, sku }) {
+  // Penanda awal pengukuran, supaya CPU server bisa dibaca pada rentang yang sama.
+  if (RATE && exec.scenario.name === 'orders' && exec.scenario.iterationInTest === 0) console.log('MULAI');
   const token = RACE ? tokens[exec.scenario.iterationInTest] : pick(tokens);
   const store = pick(stores);
   let items = [{ sku, price: 10000, quantity: 1 }];

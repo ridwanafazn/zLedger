@@ -326,6 +326,36 @@ Mode satu proses dibanding F4, diukur bergantian di stack rilis yang sama (500 t
 Setiap versi hanya diukur sekali, dan uji lain berjalan di laptop yang sama, jadi selisihnya belum bisa disebut penurunan yang
 pasti. F6.0 mengukurnya ulang. Rollback F5 ke F4 lalu kembali ke F5 pada data yang sama lolos dengan rekonsiliasi 0 selisih.
 
+## Skenario 14 — F4, F5, dan setelan JVM (F6.0–F6.1)
+
+`orders.js` dengan `MODE=steady RATE=20`: 20 pesanan per detik selama 40 detik, setelah pemanasan 40 detik. Aplikasi mendapat 2 inti
+dan 1 GB, sedangkan database, Kafka, dan k6 memakai inti lain. Data 500 toko dan 5.000 SKU. Versi dan setelan diukur bergantian; angkanya
+median, dalam kurung nilai terkecil dan terbesar.
+
+| Satu proses | F4 (5 putaran) | F5 (5 putaran) |
+|---|---|---|
+| Bayar, median | 11 ms (10–12) | 20 ms (18–21) |
+| Bayar, p95 | 15 ms (13–17) | 27 ms (26–44) |
+| Buat pesanan, p95 | 13 ms (12–14) | 22 ms (20–37) |
+| CPU per pesanan | 33 ms (27–34) | 39 ms (35–42) |
+| Penulisan paksa ke disk, ±1.600 pesanan | 5.451 | 13.333 |
+
+F5 lebih lambat karena setiap langkah saga disimpan dalam transaksinya sendiri (ADR-014), dan satu penulisan paksa memakan ±1,5 ms di
+laptop ini. JFR tidak menunjukkan satu titik panas; jalur terbesar hanya 7% CPU.
+
+| Setelan F5 (3 putaran) | Bayar p95 | Bayar p99 | CPU per pesanan | Memori |
+|---|---|---|---|---|
+| Sekarang: Serial GC, heap 256–640 MB | 28 ms (25–28) | 33 ms (32–34) | 38 ms (36–41) | 586 MB |
+| G1 | 34 ms (28–40) | 48 ms (39–57) | 42 ms (35–49) | 666 MB |
+| Heap tetap 640 MB, objek baru 240 MB | 28 ms (25–29) | 38 ms (31–47) | 39 ms (36–39) | 730 MB |
+| Virtual thread | 31 ms (29–36) | 43 ms (39–64) | 44 ms (43–47) | 581 MB |
+
+Setelan sekarang dipertahankan. Jeda GC hanya ±0,1 detik dari 40 detik, jadi tidak banyak yang bisa dihemat dari sana. Hasil ini berlaku untuk
+beban ringan di server kecil; server dengan memori lebih besar perlu diukur lagi.
+
+Pengukuran ini menemukan dua pesanan yang gagal karena nomor acaknya kembar pada ±35.000 pesanan sehari. Bagian acaknya kini delapan
+karakter, bukan enam.
+
 ## Cara Menjalankan Ulang
 
 ```bash
