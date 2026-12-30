@@ -3,18 +3,19 @@
 # Aman dijalankan berulang: yang sudah ada dilewati, dan voucher yang dinonaktifkan admin tetap nonaktif.
 #
 # Pemakaian:
-#   ADMIN_PASSWORD='...' ./seed-demo.sh https://api.contoh.my.id
-#   ADMIN_PASSWORD='...' ./seed-demo.sh http://localhost:8080
+#   OWNER_ADMIN_PASSWORD='...' ./seed-demo.sh https://api.contoh.my.id
+#   OWNER_ADMIN_PASSWORD='...' ./seed-demo.sh http://localhost:8080
 #
 # Opsional: OWNER_ID (default demo-customer), MERCHANT_ID (default merch-001),
-#           ADMIN_USER (default admin), CURL_OPTS (mis. -k untuk sertifikat uji lokal).
+#           ADMIN_USER (default owner-admin), CURL_OPTS (mis. -k untuk sertifikat uji lokal).
 set -euo pipefail
 CURL_OPTS="${CURL_OPTS:-}"
 
 BASE="${1:?Beri base URL, mis. https://api.contoh.my.id}"
 BASE="${BASE%/}/api/v1"
-ADMIN_USER="${ADMIN_USER:-admin}"
-: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}"
+# Bukan akun "admin": akun demo itu hanya bisa melihat.
+ADMIN_USER="${ADMIN_USER:-owner-admin}"
+: "${OWNER_ADMIN_PASSWORD:?Set OWNER_ADMIN_PASSWORD}"
 OWNER_ID="${OWNER_ID:-demo-customer}"
 MERCHANT_ID="${MERCHANT_ID:-merch-001}"
 
@@ -29,7 +30,7 @@ new_key() {
 
 TOKEN=$(curl -fsS $CURL_OPTS -m 120 -X POST "$BASE/auth/login" \
   -H 'Content-Type: application/json' \
-  -d "{\"username\":\"$ADMIN_USER\",\"password\":\"$ADMIN_PASSWORD\"}" | json_get accessToken)
+  -d "{\"username\":\"$ADMIN_USER\",\"password\":\"$OWNER_ADMIN_PASSWORD\"}" | json_get accessToken)
 [ -n "$TOKEN" ] || { echo "Login admin gagal" >&2; exit 1; }
 
 ensure_account() { # owner  name  type  currency  initialBalance
@@ -66,10 +67,10 @@ api() { # method  path  [curl args...]
     -H 'Content-Type: application/json' "$@"
 }
 
-ensure_voucher() { # code  name  points  quota  description
-  local code="$1" name="$2" points="$3" quota="$4" description="$5" body id
+ensure_voucher() { # code  name  points  quota  description  [discount  minSpend]
+  local code="$1" name="$2" points="$3" quota="$4" description="$5" discount="${6:-0}" min_spend="${7:-0}" body id
   local year; year=$(date -u +%Y)
-  body=$(api POST /vouchers -d "{\"code\":\"$code\",\"name\":\"$name\",\"description\":\"$description\",\"pointsCost\":$points,\"totalQuota\":$quota,\"startsAt\":\"$(date -u +%Y-%m-%d)T00:00:00\",\"endsAt\":\"$((year + 1))-12-31T23:59:59\"}")
+  body=$(api POST /vouchers -d "{\"code\":\"$code\",\"name\":\"$name\",\"description\":\"$description\",\"pointsCost\":$points,\"totalQuota\":$quota,\"discountAmount\":$discount,\"minSpend\":$min_spend,\"startsAt\":\"$(date -u +%Y-%m-%d)T00:00:00\",\"endsAt\":\"$((year + 1))-12-31T23:59:59\"}")
   case "$body" in
     *"sudah ada"*)
       # Masih DRAFT berarti skrip sebelumnya terputus sebelum mengaktifkannya.
@@ -83,7 +84,9 @@ ensure_voucher() { # code  name  points  quota  description
   echo "dibuat : voucher $code ($points poin, kuota $quota)"
 }
 
-# Hadiah barang, bukan potongan harga: voucher belum bisa dipakai saat checkout.
+# Potongan belanja: dipilih di keranjang saat membayar.
+ensure_voucher HEMAT-10RB "Potongan Rp10.000"  1000 500 "Untuk sekali belanja di toko mana pun." 10000 50000
+# Hadiah barang: kodenya ditunjukkan di kasir.
 ensure_voucher KOPI-SUSU  "Kopi susu dingin"   500  100 "Satu gelas di kedai kopi toko. Tunjukkan kodenya di kasir."
 ensure_voucher TAS-KAIN   "Tas belanja kain"   1500 50  "Satu tas kain, muat belanjaan mingguan. Tunjukkan kodenya di kasir."
 ensure_voucher TELUR-10   "Telur ayam 10 butir" 2500 25 "Satu kemasan isi 10. Tunjukkan kodenya di kasir."

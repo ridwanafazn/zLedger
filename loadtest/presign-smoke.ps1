@@ -3,17 +3,19 @@
     Smoke test presigned upload (file besar) + retensi bukti bayar.
 
 .DESCRIPTION
-    Membutuhkan instance aplikasi dengan STORAGE_TYPE=s3 (mis. port 8081) dan
+    Membutuhkan instance aplikasi dengan STORAGE_TYPE=s3 (mis. port 8082) dan
     object storage S3-compatible pada STORAGE_ENDPOINT.
 
     Alur: presign -> PUT langsung ke storage -> complete (verifikasi checksum)
           -> unduh (hash sama) -> retention run(0 hari) -> metadata hilang.
 
 .EXAMPLE
-    powershell -File loadtest/presign-smoke.ps1 -BaseUrl http://localhost:8081
+    powershell -File loadtest/presign-smoke.ps1 -BaseUrl http://localhost:8082
 #>
 param(
-    [string]$BaseUrl = "http://localhost:8081"
+    [string]$AdminUser = "admin",
+    [string]$AdminPassword = "admin123",
+    [string]$BaseUrl = "http://localhost:8082"
 )
 
 $ErrorActionPreference = "Stop"
@@ -46,10 +48,10 @@ function Post-Json([string]$path, [string]$token, [string]$body, [string]$idem) 
     return @{ code = $code; body = (Get-Content (Join-Path $tmp "resp.json") -Raw) }
 }
 
-$admin = Login "admin" "admin123"
+$admin = Login $AdminUser $AdminPassword
 $suffix = [guid]::NewGuid().ToString("N").Substring(0, 6).ToUpper()
 $owner = "presign-smoke-$suffix"
-$merchant = "presign-merchant-$suffix"
+$merchant = "merch-001"
 
 Write-Host "`n=== 1. Siapkan transaksi ===" -ForegroundColor Cyan
 $r = Post-Json "/api/v1/ledger/accounts" $admin (@{
@@ -114,7 +116,7 @@ $sql = @"
 CREATE TEMP TABLE pj AS SELECT id FROM journal_transactions WHERE idempotency_key LIKE 'presign-co-%';
 DELETE FROM ledger_entries WHERE transaction_id IN (SELECT id FROM pj);
 DELETE FROM journal_transactions WHERE id IN (SELECT id FROM pj);
-DELETE FROM accounts WHERE owner_id LIKE 'presign-smoke-%' OR owner_id LIKE 'presign-merchant-%';
+DELETE FROM accounts WHERE owner_id LIKE 'presign-smoke-%';
 "@
 docker exec finledger-postgres psql -U finledger -d finledger -q -c $sql | Out-Null
 Check "cleanup dieksekusi" ($LASTEXITCODE -eq 0) "psql exit=$LASTEXITCODE"

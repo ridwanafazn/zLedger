@@ -19,10 +19,14 @@ export const options = {
     },
   },
   thresholds: {
-    http_req_failed: ['rate<0.10'],
+    checks: ['rate==1'],
+    http_req_failed: ['rate==0'],
     http_req_duration: ['p(95)<500'],
   },
 };
+
+// Penolakan yang memang diharapkan tidak dihitung sebagai kegagalan.
+http.setResponseCallback(http.expectedStatuses({ min: 200, max: 299 }, 400, 409));
 
 const BASE = __ENV.BASE_URL || 'http://localhost:8080';
 const POINTS_PER_REDEEM = Number(__ENV.POINTS || 100);
@@ -40,7 +44,7 @@ function login(username, password) {
 }
 
 export function setup() {
-  const adminToken = login('admin', 'admin123');
+  const adminToken = login(__ENV.ADMIN_USER || 'admin', __ENV.ADMIN_PASSWORD || 'admin123');
   const ownerId = `k6-flash-${Date.now()}`;
 
   const create = http.post(`${BASE}/api/v1/ledger/accounts`,
@@ -77,8 +81,7 @@ export function teardown(data) {
   const res = http.get(
     `${BASE}/api/v1/ledger/accounts?ownerId=${data.ownerId}&currency=A_POIN`,
     { headers: { Authorization: `Bearer ${data.adminToken}` } });
-  const content = res.json('content') || [];
-  if (content.length > 0) {
-    console.log(`Saldo akhir: ${content[0].balance} (tidak boleh negatif)`);
-  }
+  const balance = Number(res.json('content.0.balance'));
+  // Permintaan melebihi saldo, jadi saldo harus habis tepat, bukan negatif.
+  check(balance, { 'saldo akhir tepat 0': (b) => b === 0 });
 }

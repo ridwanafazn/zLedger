@@ -14,6 +14,8 @@
     powershell -File loadtest/local-loadtest.ps1 -Parallel 50
 #>
 param(
+    [string]$AdminUser = "admin",
+    [string]$AdminPassword = "admin123",
     [int]$Parallel = 50,
     [string]$BaseUrl = "http://localhost:8080"
 )
@@ -69,7 +71,7 @@ function ShowLatency([double[]]$times) {
     return ("avg={0:N1} ms, p95={1:N1} ms, max={2:N1} ms" -f $avg, ($sorted[$p95Index] * 1000), ($sorted[-1] * 1000))
 }
 
-$admin = Login "admin" "admin123"
+$admin = Login $AdminUser $AdminPassword
 
 $runId = [guid]::NewGuid().ToString("N").Substring(0, 6)
 
@@ -102,7 +104,7 @@ $owner2 = "load-idem-" + [guid]::NewGuid().ToString("N").Substring(0, 8)
 CreateAccount $admin $owner2 "IDR" 100000
 $key = "load-key-$runId-" + [guid]::NewGuid().ToString("N").Substring(0, 8)
 $cfg2 = Join-Path $tmp "idem.cfg"
-$body = @{ ownerId = $owner2; merchantId = "load-merchant"; totalAmount = 10000; currency = "IDR"; idempotencyKey = $key; tenders = @(@{ currency = "IDR"; amount = 10000; description = "retry storm" }) } | ConvertTo-Json -Depth 5 -Compress
+$body = @{ ownerId = $owner2; merchantId = "merch-001"; totalAmount = 10000; currency = "IDR"; idempotencyKey = $key; tenders = @(@{ currency = "IDR"; amount = 10000; description = "retry storm" }) } | ConvertTo-Json -Depth 5 -Compress
 $bodyFile = Join-Path $tmp "checkout.json"
 [IO.File]::WriteAllText($bodyFile, $body)
 $bodyFileCurl = $bodyFile.Replace('\', '/')

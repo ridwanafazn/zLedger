@@ -16,6 +16,8 @@
     powershell -File loadtest/settlement-smoke.ps1
 #>
 param(
+    [string]$AdminUser = "admin",
+    [string]$AdminPassword = "admin123",
     [string]$BaseUrl = "http://localhost:8080",
     [int]$Amount = 40000,
     # Sama dengan SETTLEMENT_CLOSE_DELAY pada aplikasi yang diuji.
@@ -54,12 +56,17 @@ function Check([string]$label, [bool]$ok, [string]$detail) {
     }
 }
 
-$admin = Login "admin" "admin123"
+$admin = Login $AdminUser $AdminPassword
 $suffix = [guid]::NewGuid().ToString("N").Substring(0, 6).ToUpper()
 $customer = "smoke-cust-$suffix"
 $merchant = "smoke-merch-$suffix"
 # Aplikasi memakai UTC.
 $from = [DateTime]::UtcNow.AddMinutes(-10).ToString("yyyy-MM-ddTHH:mm:ss")
+
+# Checkout hanya menerima toko terdaftar, jadi toko sementara didaftarkan langsung di database.
+$storeSql = "INSERT INTO locations (code, type, name, city, ledger_owner_id) VALUES ('smoke-$($suffix.ToLower())', 'STORE', 'Toko smoke', 'Subang', '$merchant')"
+docker exec $DbContainer psql -U finledger -d finledger -q -c $storeSql | Out-Null
+Check "daftarkan toko sementara" ($LASTEXITCODE -eq 0) "psql exit=$LASTEXITCODE"
 
 Write-Host "`n=== 1. Siapkan akun & transaksi ===" -ForegroundColor Cyan
 $r = Post-Json "/api/v1/ledger/accounts" $admin (@{
@@ -142,6 +149,7 @@ WHERE a.id = s.account_id;
 DELETE FROM ledger_entries WHERE transaction_id IN (SELECT id FROM smoke_journals);
 DELETE FROM journal_transactions WHERE id IN (SELECT id FROM smoke_journals);
 DELETE FROM accounts WHERE owner_id LIKE 'smoke-%';
+DELETE FROM locations WHERE code LIKE 'smoke-%';
 DELETE FROM reconciliation_discrepancies WHERE run_id IN (SELECT id FROM reconciliation_runs WHERE notes = 'smoke-smoke');
 DELETE FROM reconciliation_runs WHERE notes = 'smoke-smoke';
 "@

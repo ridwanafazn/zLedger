@@ -18,6 +18,9 @@
     powershell -File loadtest/proof-and-observability-smoke.ps1
 #>
 param(
+    [string]$AdminUser = "admin",
+    [string]$AdminPassword = "admin123",
+    [string]$ManagementUrl = "http://localhost:8081",
     [string]$BaseUrl = "http://localhost:8080",
     [string]$PrometheusUrl = "http://localhost:9090",
     [string]$GrafanaUrl = "http://localhost:3000",
@@ -55,12 +58,12 @@ function Post-Json([string]$path, [string]$token, [string]$body, [string]$idem) 
     return @{ code = $code; body = (Get-Content (Join-Path $tmp "resp.json") -Raw) }
 }
 
-$admin = Login "admin" "admin123"
+$admin = Login $AdminUser $AdminPassword
 $customer = Login "customer" "customer123"
 
 $suffix = [guid]::NewGuid().ToString("N").Substring(0, 6).ToUpper()
 $owner = "proof-smoke-$suffix"
-$merchant = "proof-merchant-$suffix"
+$merchant = "merch-001"
 
 Write-Host "`n=== 1. Siapkan transaksi ===" -ForegroundColor Cyan
 $r = Post-Json "/api/v1/ledger/accounts" $admin (@{
@@ -128,7 +131,7 @@ $code = curl.exe -s -o NUL -w "%{http_code}" -X DELETE "$BaseUrl/api/v1/payment-
 Check "admin hapus -> 204" ($code -eq "204") "HTTP $code"
 
 Write-Host "`n=== 6. Metrik Prometheus (Fase K) ===" -ForegroundColor Cyan
-$metricsRaw = curl.exe -s "$BaseUrl/actuator/prometheus"
+$metricsRaw = curl.exe -s "$ManagementUrl/actuator/prometheus"
 $metrics = $metricsRaw -join "`n"
 Check "endpoint /actuator/prometheus terbuka" ([bool]$metrics -and $metrics -notmatch '"status":401') "ok"
 Check "metrik bukti bayar terdaftar" ([bool]($metrics -match 'finledger_payment_proof_uploaded_total')) "found"
@@ -163,7 +166,7 @@ CREATE TEMP TABLE smoke_journals AS
 SELECT id FROM journal_transactions WHERE idempotency_key LIKE 'proof-co-%';
 DELETE FROM ledger_entries WHERE transaction_id IN (SELECT id FROM smoke_journals);
 DELETE FROM journal_transactions WHERE id IN (SELECT id FROM smoke_journals);
-DELETE FROM accounts WHERE owner_id LIKE 'proof-smoke-%' OR owner_id LIKE 'proof-merchant-%';
+DELETE FROM accounts WHERE owner_id LIKE 'proof-smoke-%';
 "@
 docker exec finledger-postgres psql -U finledger -d finledger -q -c $sql | Out-Null
 Check "cleanup dieksekusi" ($LASTEXITCODE -eq 0) "psql exit=$LASTEXITCODE"
