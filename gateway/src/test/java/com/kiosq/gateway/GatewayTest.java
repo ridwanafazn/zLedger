@@ -18,6 +18,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Executors;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -46,7 +48,11 @@ class GatewayTest {
     private static HttpServer service(String name) {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
             server.createContext("/", exchange -> {
+                if (exchange.getRequestURI().getPath().endsWith("/ramai")) {
+                    pause();
+                }
                 byte[] body = (name + " " + exchange.getRequestURI() + " "
                         + exchange.getRequestHeaders().getFirst("Authorization") + from(exchange)).getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, body.length);
@@ -57,6 +63,14 @@ class GatewayTest {
             return server;
         } catch (IOException ex) {
             throw new IllegalStateException(ex);
+        }
+    }
+
+    private static void pause() {
+        try {
+            Thread.sleep(300);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -93,6 +107,14 @@ class GatewayTest {
             assertEquals("application/problem+json", response.headers().firstValue("Content-Type").orElseThrow());
             assertTrue(response.body().contains("SERVICE_UNAVAILABLE"));
         }
+    }
+
+    @Test
+    void busyServiceIsNotTreatedAsBroken() {
+        var calls = IntStream.range(0, 200).mapToObj(i -> http.sendAsync(HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/v1/ledger/ramai")).build(),
+                HttpResponse.BodyHandlers.ofString())).toList();
+        assertEquals(200, calls.stream().filter(call -> call.join().statusCode() == 200).count());
     }
 
     @Test

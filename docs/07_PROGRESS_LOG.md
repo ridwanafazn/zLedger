@@ -132,6 +132,7 @@
 | 2026-12-30 | **F2 (katalog, toko, stok), belum dipasang di VPS.** F2.0: produk dan paket (V14), kelola produk dan lokasi. F2.1: ledger stok (V15) dengan pergerakan permanen, stok awal, dan rekonsiliasi. F2.2: kiosk belanja dari API per toko, `/produk/[sku]`, `/pilih-toko`, `/toko/stok`, `/pusat/produk`, `/pusat/lokasi`. F2.3: cache katalog bergenerasi. F2.4: data simulasi 500 toko dan 5.000 SKU, p95 katalog di bawah 200 ms. Pembelian belum mengurangi stok; itu F3 |
 | 2026-12-30 | **F3 (pesanan), belum dipasang di VPS.** F3.0–F3.2: pesanan dengan harga dari server, stok ditahan 15 menit lalu lepas sendiri, stok dan ledger dalam satu transaksi (V16). F3.3: `/pesanan`, `/pesanan/[id]`, `/toko/pesanan`. F3.4: voucher memotong belanja dan pengembalian per barang (V17). F3.5: 1.000 pembeli berebut 100 barang, tepat 100 lunas. V18 (hapus role `MERCHANT`) ditunda supaya rollback ke versi live tetap mungkin. Uji rilis menemukan `backup.sh` sesekali menolak dump yang utuh (`grep -q` dengan `pipefail`); sudah diperbaiki |
 | 2026-12-30 | **F4 (supply chain), belum dipasang di VPS.** F4.0–F4.2: supplier, pembelian, penerimaan per batch, pengiriman DC ke toko dengan batch terdekat kedaluwarsa lebih dulu (V18). F4.3–F4.5: usulan isi ulang dari event stok, opname dengan persetujuan, lacak dan tarik batch (V19). F4.6–F4.7: tabung dan galon bernomor seri, royalti per toko (V20). Dua belas halaman baru. Uji 1.000 pembeli menemukan pembayaran pertama yang bersamaan ke toko baru saling menggagalkan saat dompet toko dibuat; sudah diperbaiki. Penghapusan role `MERCHANT` tetap ditunda dan akan memakai nomor migrasi baru |
+| 2026-12-30 | **F5 (tiga service), belum dipasang di VPS.** F5.0: kontrak event berversi. F5.1: jejak OpenTelemetry. F5.2–F5.3: service ledger, order, dan inventory dari satu jar, dengan saga yang menyelesaikan atau membatalkan pesanan setelah gangguan (V21). F5.4: gateway. F5.5: pencarian Elasticsearch dari Kafka. F5.6: inventory di Oracle. VPS tetap memakai satu proses tanpa komponen baru. Uji di stack nyata menemukan dua hal: gateway hanya melewatkan 25 permintaan bersamaan per service lalu menganggap service rusak, dan pencarian menunggu tanpa batas saat Elasticsearch membeku; keduanya sudah diperbaiki dan dijaga test |
 
 ## Catatan CI
 
@@ -142,7 +143,7 @@
   (`SPRING_PROFILES_ACTIVE=dev` dipakai CI), sehingga `/actuator/prometheus` → 500.
   Diperbaiki di `e26fc9c` dan dijaga oleh regression test.
 - `ci.yml` (setiap push): unit + integration + SpotBugs + JaCoCo. Target < 5 menit.
-- Uji lokal terakhir (F2): **222 unit + 113 integration**. F1: 218 + 76. Sebelum F1: 217 + 38, cakupan instruksi 85%, baris 87%, cabang 66%.
+- Uji lokal terakhir (F5): **228 unit + 224 integration**, ditambah 14 test gateway. F2: **222 unit + 113 integration**. F1: 218 + 76. Sebelum F1: 217 + 38, cakupan instruksi 85%, baris 87%, cabang 66%.
   Integration test presigned upload memakai container `adobe/s3mock:3.5.2`, sehingga
   jalur S3 nyata ikut diuji di CI.
 - `security-scan.yml` (mingguan/manual/perubahan `pom.xml`): OWASP Dependency-Check.

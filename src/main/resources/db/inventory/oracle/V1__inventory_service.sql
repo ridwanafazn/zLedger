@@ -363,7 +363,7 @@ CREATE TABLE recalls (
 );
 
 CREATE TABLE serialized_assets (
-    serial      VARCHAR2(32 CHAR) NOT NULL PRIMARY KEY,
+    serial      VARCHAR2(32 CHAR) NOT NULL CONSTRAINT pk_serialized_assets PRIMARY KEY,
     kind        VARCHAR2(16 CHAR) NOT NULL,
     status      VARCHAR2(16 CHAR) NOT NULL,
     location_id RAW(16),                               -- ref lunak: locations.id; kosong saat dipegang pelanggan

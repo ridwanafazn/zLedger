@@ -268,7 +268,7 @@ class LotRepository {
     /** Jumlah batch tidak boleh melebihi stok, dan harus sama dengan jumlah pergerakannya. */
     List<LotMismatch> mismatches() {
         return jdbc.sql("""
-                SELECT t.location_id, t.sku, t.total AS lot_total, coalesce(s.on_hand, 0) AS on_hand
+                SELECT location_id, sku, t.total AS lot_total, coalesce(s.on_hand, 0) AS on_hand
                   FROM (SELECT location_id, sku, sum(on_hand) AS total FROM lot_balances GROUP BY location_id, sku) t
                   LEFT JOIN stock_balances s USING (location_id, sku)
                  WHERE t.total > coalesce(s.on_hand, 0)

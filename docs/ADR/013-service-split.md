@@ -13,7 +13,8 @@
 - Service saling memanggil lewat `/internal/**` dengan token service berumur 60 detik. Token pengguna, termasuk admin, ditolak.
 - Setiap panggilan punya batas waktu 3 detik, circuit breaker, dan tenggat (`X-Deadline`) supaya permintaan yang sudah
   ditinggalkan pemanggilnya tidak ikut dikerjakan. `ServiceClient` tidak pernah mengulang sendiri; itu keputusan saga (ADR-014).
-- Gateway (Spring Cloud Gateway) hanya merutekan, memberi batas waktu, dan memutus service yang gagal. `/internal/**` tidak
+- Gateway (Spring Cloud Gateway) hanya merutekan, memberi batas waktu, dan memutus service yang gagal. Batas bawaan 25
+  permintaan bersamaan per service dimatikan, karena service yang ramai ikut dianggap rusak. `/internal/**` tidak
   punya rute. Token tetap diperiksa di setiap service.
 - Konfigurasi bersama berupa satu file yang dibaca semua service saat menyala (`spring.config.import`), bukan Config Server.
 

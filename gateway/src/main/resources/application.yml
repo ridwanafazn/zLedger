@@ -5,6 +5,9 @@ spring:
   application:
     name: kiosq-gateway
   cloud:
+    circuitbreaker:
+      # Bawaannya hanya 25 permintaan bersamaan per service, dan sisanya dihitung gagal sampai pemutus arus terbuka.
+      bulkhead: { resilience4j: { enabled: false } }
     gateway:
       server:
         webflux:

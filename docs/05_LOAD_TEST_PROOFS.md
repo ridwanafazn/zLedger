@@ -297,6 +297,35 @@ pengukuran, jadi angka waktunya tidak bisa dibandingkan langsung dengan Skenario
 | `orders.js` `MODE=steady`, 30 pembeli | 1.875 lunas (46 per detik), 0 gagal; p95 buat pesanan 259 ms, bayar 289 ms |
 | Setelah semuanya | Rekonsiliasi ledger dan stok, termasuk per batch, 0 selisih |
 
+## Skenario 13 — Service terpisah (F5)
+
+Stack `deploy/compose.split.yaml` lewat gateway: ledger dan order di PostgreSQL, inventory di Oracle, ditambah Kafka, Redis,
+Elasticsearch, dan Jaeger dengan semua permintaan direkam. Semuanya di satu laptop bersama stack lokal lain.
+
+| Gangguan | Hasil |
+|---|---|
+| Inventory dimatikan | Membuat pesanan dijawab 503 dalam 1 detik; detail produk tetap terbaca |
+| Ledger dimatikan setelah pesanan dibuat | Bayar dijawab 503, pesanan tetap terbaca; berhasil dibayar setelah ledger kembali |
+| Ledger dibekukan saat membayar | Dijawab "masih diproses" dalam 3,1 detik; selesai sendiri 12,8 detik kemudian, saldo terpotong sekali |
+| Elasticsearch dimatikan | Pencarian dijawab PostgreSQL; permintaan pertama menunggu 5 detik |
+| `MODE=race`: 1.000 akun, 100 barang | 100 lunas, 900 ditolak karena stok, 0 kegagalan lain |
+| `MODE=steady`, 30 pembeli | 544 lunas (15 per detik), 0 gagal; p95 buat pesanan 378 ms, bayar 399 ms |
+| Setelah semuanya | Rekonsiliasi ledger dan stok 0 selisih |
+
+Percobaan beban pertama gagal seluruhnya: Spring Cloud membatasi 25 permintaan bersamaan per service secara bawaan, dan
+kelebihannya membuka pemutus arus walau service-nya sehat. Batas itu dimatikan dan dijaga `GatewayTest`.
+
+Mode satu proses dibanding F4, diukur bergantian di stack rilis yang sama (500 toko, 5.000 SKU):
+
+| `orders.js` | F4 | F5 satu proses |
+|---|---|---|
+| `race` | 100 lunas, 900 ditolak | 100 lunas, 900 ditolak |
+| `steady` | 2.025 lunas (55 per detik) | 1.829 lunas (35 per detik) |
+| p95 buat pesanan / bayar | 216 ms / 250 ms | 229 ms / 281 ms |
+
+Setiap versi hanya diukur sekali, dan uji lain berjalan di laptop yang sama, jadi selisihnya belum bisa disebut penurunan yang
+pasti. F6.0 mengukurnya ulang. Rollback F5 ke F4 lalu kembali ke F5 pada data yang sama lolos dengan rekonsiliasi 0 selisih.
+
 ## Cara Menjalankan Ulang
 
 ```bash
