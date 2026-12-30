@@ -12,14 +12,18 @@ import com.kiosq.zledger.order.PriceChangedException;
 import com.kiosq.zledger.infrastructure.storage.BlobStorageException;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.TransactionException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
@@ -30,6 +34,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -250,10 +255,30 @@ public class GlobalExceptionHandler {
                     status == HttpStatus.NOT_FOUND ? ApiErrorCodes.NOT_FOUND : ApiErrorCodes.INVALID_REQUEST,
                     web.getBody().getDetail(), null, request);
         }
+        if (storeUnreachable(ex)) {
+            log.error("Database atau Redis tidak menjawab: {}", ex.toString());
+            return build(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable", ApiErrorCodes.SERVICE_UNAVAILABLE,
+                    "Layanan sedang tidak tersedia. Coba lagi sebentar lagi", null, request);
+        }
         log.error("Kesalahan tak tertangani: ", ex);
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "Internal Server Error",
                 ApiErrorCodes.INTERNAL_SERVER_ERROR,
                 "Terjadi kesalahan internal pada server", null, request);
+    }
+
+    /** Pemanggil boleh mengulang dengan kunci yang sama. SQLState 08 = koneksi putus, 57P = server berhenti atau baru menyala. */
+    private static boolean storeUnreachable(Throwable ex) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof DataAccessResourceFailureException || cause instanceof QueryTimeoutException
+                    || cause instanceof CannotCreateTransactionException
+                    // Koneksi putus saat commit atau rollback; sebab aslinya sering tanpa SQLState.
+                    || cause instanceof TransactionException
+                    || cause instanceof SQLException sql && sql.getSQLState() != null
+                    && (sql.getSQLState().startsWith("08") || sql.getSQLState().startsWith("57P"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private ResponseEntity<ProblemDetailResponse> build(

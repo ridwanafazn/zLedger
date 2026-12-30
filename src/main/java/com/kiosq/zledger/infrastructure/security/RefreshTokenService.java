@@ -34,13 +34,21 @@ public class RefreshTokenService {
 
     public String issue(String username) {
         String token = UUID.randomUUID().toString();
+        store(token, username);
+        return token;
+    }
+
+    /** Mengembalikan token yang sudah diambil {@link #consume}, tetapi gagal ditukar bukan karena salah penggunanya. */
+    public void restore(String token, String username) {
+        store(token, username);
+    }
+
+    private void store(String token, String username) {
         redisTemplate.opsForValue().set(PREFIX + token, username, Duration.ofSeconds(ttlSeconds));
 
         String userKey = USER_PREFIX + username;
         redisTemplate.opsForSet().add(userKey, token);
         redisTemplate.expire(userKey, Duration.ofSeconds(ttlSeconds));
-
-        return token;
     }
 
     /**

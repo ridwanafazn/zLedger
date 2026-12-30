@@ -25,7 +25,8 @@ spring:
     hikari:
       maximum-pool-size: 20
       minimum-idle: 5
-      connection-timeout: 30000
+      # Database mati: pembeli diberi tahu dalam 5 detik, bukan ditahan 30 detik.
+      connection-timeout: 5000
       idle-timeout: 600000
       max-lifetime: 1800000
 

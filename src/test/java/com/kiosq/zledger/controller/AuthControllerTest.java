@@ -220,6 +220,32 @@ class AuthControllerTest {
     }
 
     @Test
+    @DisplayName("Database mati saat refresh: 503 dan refresh token tetap bisa dipakai")
+    void refresh_databaseDown_shouldKeepToken() throws Exception {
+        when(refreshTokenService.consume("refresh-1")).thenReturn("customer");
+        when(userDetailsService.loadUserByUsername("customer"))
+                .thenThrow(new org.springframework.transaction.CannotCreateTransactionException("mati"));
+
+        mockMvc.perform(post("/api/v1/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"refresh-1\"}"))
+                .andExpect(status().isServiceUnavailable());
+        org.mockito.Mockito.verify(refreshTokenService).restore("refresh-1", "customer");
+    }
+
+    @Test
+    @DisplayName("Database mati saat login: 503, bukan password salah, dan tidak dihitung sebagai kegagalan")
+    void login_databaseDown_shouldReturn503() throws Exception {
+        when(authenticationManager.authenticate(any())).thenThrow(
+                new org.springframework.security.authentication.InternalAuthenticationServiceException("mati",
+                        new org.springframework.transaction.CannotCreateTransactionException("mati")));
+
+        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"customer\",\"password\":\"rahasia123\"}"))
+                .andExpect(status().isServiceUnavailable());
+        org.mockito.Mockito.verify(loginAttempts, org.mockito.Mockito.never()).failed(any(), any());
+    }
+
+    @Test
     @DisplayName("Logout harus mencabut refresh token (204)")
     void logout_shouldRevokeToken() throws Exception {
         mockMvc.perform(post("/api/v1/auth/logout")

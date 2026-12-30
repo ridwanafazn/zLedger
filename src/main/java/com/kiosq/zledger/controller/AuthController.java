@@ -24,6 +24,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.CredentialsExpiredException;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -90,6 +91,9 @@ public class AuthController {
         } catch (CredentialsExpiredException ex) {
             // Spring memeriksa ini setelah passwordnya cocok, jadi password yang salah tetap 401.
             throw new PasswordChangeRequiredException();
+        } catch (InternalAuthenticationServiceException ex) {
+            // Database mati bukan password salah.
+            throw ex;
         } catch (AuthenticationException ex) {
             loginAttempts.failed(request.getUsername(), address);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Username atau password salah");
@@ -114,6 +118,8 @@ public class AuthController {
                     request.username(), request.currentPassword()));
         } catch (CredentialsExpiredException ex) {
             // Password sementaranya cocok; memang untuk diganti di sini.
+        } catch (InternalAuthenticationServiceException ex) {
+            throw ex;
         } catch (AuthenticationException ex) {
             loginAttempts.failed(request.username(), address);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Username atau password salah");
@@ -143,6 +149,10 @@ public class AuthController {
             user = userDetailsService.loadUserByUsername(username);
         } catch (UsernameNotFoundException ex) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Akun tidak lagi tersedia");
+        } catch (RuntimeException ex) {
+            // Database mati: tanpa ini tokennya hangus dan pengguna harus masuk ulang.
+            refreshTokenService.restore(request.getRefreshToken(), username);
+            throw ex;
         }
 
         if (!user.isEnabled()) {

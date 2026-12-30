@@ -356,11 +356,41 @@ beban ringan di server kecil; server dengan memori lebih besar perlu diukur lagi
 Pengukuran ini menemukan dua pesanan yang gagal karena nomor acaknya kembar pada ±35.000 pesanan sehari. Bagian acaknya kini delapan
 karakter, bukan enam.
 
+## Skenario 15 — Komponen mati saat transaksi berjalan (F6.2)
+
+`loadtest/chaos.py` pada `deploy/compose.yaml`, susunan yang dipakai di VPS. Dua puluh pembeli memesan dan membayar tanpa henti, dan
+mengulang yang gagal dengan kunci yang sama. Setiap gangguan ditutup dengan mencocokkan setiap akun di database: satu kunci satu pesanan,
+saldo berkurang tepat sebanyak pesanan yang lunas, poin masuk semua, tidak ada saga tersisa, dan rekonsiliasi 0 selisih.
+
+| Gangguan | Selama gangguan | Kembali melayani | Cocok |
+|---|---|---|---|
+| Aplikasi dimatikan paksa | Tidak terhubung | 15,5 detik setelah dinyalakan | 671 pesanan |
+| PostgreSQL mati 15 detik | `503` dalam 5 detik | 6 sampai 10 detik setelah menyala | 722 pesanan |
+| PostgreSQL beku 20 detik | Menunggu, sebagian `503` | Seketika | 788 pesanan |
+| Redis mati 20 detik | Tetap melayani, ±2 detik per permintaan | Seketika | 861 pesanan |
+| Redis beku 20 detik | Tetap melayani, ±2 detik per permintaan | Seketika | 873 pesanan |
+| Redis kehilangan semua isinya | Tidak terasa oleh pembeli | Seketika | 827 pesanan |
+| Kafka mati 30 detik | Tidak terasa; poin menyusul | Poin lengkap 26 detik setelah beban berhenti | 1.931 pesanan |
+
+Yang diperbaiki karena uji ini:
+
+- Database mati dulu ditunggu 20 detik lalu dijawab `500`, dan login menjawab password salah. Sekarang `503` dalam 5 detik.
+- Refresh token hangus bila ditukar saat database mati, sehingga penggunanya harus masuk ulang. Sekarang dikembalikan.
+
+Yang tetap berlaku:
+
+- Selama Redis mati, token yang sudah dicabut diterima lagi sampai kedaluwarsa, paling lama 60 menit. Ini pilihan yang disengaja
+  supaya kios tetap melayani. Bila isi Redis hilang, pencabutan yang masih berlaku ikut hilang dan semua orang harus masuk ulang.
+- Database yang beku, bukan mati, tidak punya batas waktu. Kueri yang sedang berjalan menunggu sampai database kembali.
+- Disk penuh dan kehilangan server tidak diuji di sini; untuk yang kedua ada backup dan uji restore.
+
 ## Cara Menjalankan Ulang
 
 ```bash
 deploy/seed-simulation.sh        # sekali saja; baca peringatannya dulu
 docker run --rm -v "$PWD/loadtest/k6:/s:ro" -e BASE_URL=http://host.docker.internal:8080 grafana/k6:2.4.0 run /s/catalog.js
+# mematikan container: hanya untuk stack uji
+OWNER_ADMIN_PASSWORD=... python loadtest/chaos.py --project zlt --url http://127.0.0.1:18080
 # mendaftarkan akun baru: jangan dijalankan ke server publik
 docker run --rm -v "$PWD/loadtest/k6:/s:ro" -e BASE_URL=http://host.docker.internal:8080 -e MODE=race -e OWNER_ADMIN_PASSWORD grafana/k6:2.4.0 run /s/orders.js
 ```
