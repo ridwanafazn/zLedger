@@ -1,12 +1,12 @@
 package com.kiosq.zledger.inventory;
 
-import com.kiosq.zledger.catalog.CatalogPort;
+import com.kiosq.zledger.catalog.CatalogItems;
 import com.kiosq.zledger.domain.events.StockMovedEvent;
 import com.kiosq.zledger.dto.PageResponse;
 import com.kiosq.zledger.infrastructure.Documents;
 import com.kiosq.zledger.infrastructure.ResourceConflictException;
 import com.kiosq.zledger.infrastructure.outbox.OutboxService;
-import com.kiosq.zledger.service.LocationService;
+import com.kiosq.zledger.service.LocationPort;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -47,8 +47,8 @@ class StockService implements StockPort {
     private final StockRepository repository;
     private final LotRepository lots;
     private final OutboxService outbox;
-    private final CatalogPort catalog;
-    private final LocationService locations;
+    private final CatalogItems catalog;
+    private final LocationPort locations;
     /** Membaca seluruh tabel stok, jadi tidak boleh bertumpuk. */
     private final AtomicBoolean reconciling = new AtomicBoolean();
 
@@ -214,7 +214,7 @@ class StockService implements StockPort {
     public List<Posted> open(StockOpeningRequest request, String actor) {
         locations.requireActive(request.locationId());
         List<String> skus = request.items().stream().map(StockOpeningRequest.Line::sku).toList();
-        Map<String, CatalogPort.Item> items = catalog.items(skus);
+        Map<String, CatalogItems.Item> items = catalog.items(skus);
         for (String sku : skus) {
             if (!items.containsKey(sku) || items.get(sku).bundle()) {
                 throw new IllegalArgumentException("Stok hanya untuk barang satuan yang ada di katalog: " + sku);
@@ -228,9 +228,13 @@ class StockService implements StockPort {
                 MovementType.INITIAL, line.quantity(), "OPENING", source, line.sku(), actor)).toList());
     }
 
+    /** Dibatasi 5 detik, supaya pasti selesai sebelum saga yang tidak menerima jawabannya mulai membatalkan. */
     @Override
-    @Transactional
+    @Transactional(timeout = 5)
     public void reserve(UUID orderId, UUID locationId, List<Need> needs) {
+        if (!repository.reservations(orderId).isEmpty()) {
+            return;
+        }
         for (Need need : needs.stream().sorted(Comparator.comparing(Need::sku)).toList()) {
             if (!repository.hold(locationId, need.sku(), need.quantity())) {
                 throw new InsufficientStockException(need.sku(),
@@ -248,14 +252,22 @@ class StockService implements StockPort {
 
     @Override
     @Transactional
+    public void uncommit(UUID orderId) {
+        repository.uncommitReservations(orderId);
+    }
+
+    @Override
+    @Transactional
     public void release(UUID orderId) {
         repository.reservations(orderId).forEach(reservation -> release(reservation, reservation.open()));
     }
 
     @Override
     @Transactional
-    public void releasePortions(UUID orderId, List<Portion> portions) {
-        forEachPortion(orderId, portions, this::release);
+    public void releasePortions(UUID orderId, String sourceId, List<Portion> portions) {
+        if (repository.firstTime("RELEASE_PORTIONS", sourceId)) {
+            forEachPortion(orderId, portions, this::release);
+        }
     }
 
     private void release(StockRepository.Reservation reservation, int quantity) {
@@ -346,10 +358,10 @@ class StockService implements StockPort {
         Set<String> matching = q == null || q.isBlank() ? null : catalog.matching(q);
         Integer atMost = low ? LOW : null;
         List<StockRepository.Balance> balances = repository.page(locationId, matching, atMost, safePage, safeSize);
-        Map<String, CatalogPort.Item> items = catalog.items(
+        Map<String, CatalogItems.Item> items = catalog.items(
                 balances.stream().map(StockRepository.Balance::sku).toList());
         List<StockResponse> content = balances.stream().map(balance -> {
-            CatalogPort.Item item = items.get(balance.sku());
+            CatalogItems.Item item = items.get(balance.sku());
             return new StockResponse(balance.sku(), item == null ? balance.sku() : item.name(),
                     item == null ? "" : item.unit(), balance.onHand(), balance.reserved(), balance.available());
         }).toList();
@@ -364,8 +376,8 @@ class StockService implements StockPort {
                 repository.countMovements(locationId, sku), safePage, safeSize);
     }
 
-    /** Satu snapshot untuk semua pembacaan, supaya penjualan yang sedang berjalan tidak terbaca sebagai selisih. */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    /** Satu snapshot untuk semua pembacaan (Oracle tidak punya REPEATABLE READ), supaya penjualan yang sedang berjalan tidak terbaca sebagai selisih. */
+    @Transactional(readOnly = true, isolation = Isolation.SERIALIZABLE)
     public StockReconciliationResponse reconcile() {
         if (!reconciling.compareAndSet(false, true)) {
             throw new ResourceConflictException("Pemeriksaan stok sedang berjalan, coba lagi sebentar");
@@ -399,7 +411,7 @@ class StockService implements StockPort {
         skus.removeAll(catalog.items(skus).keySet());
         List<String> unknown = new ArrayList<>(skus);
         Set<UUID> places = repository.locations();
-        places.removeAll(locations.existing(places));
+        places.removeAll(locations.byId(places).keySet());
         places.forEach(id -> unknown.add(id.toString()));
         return unknown;
     }

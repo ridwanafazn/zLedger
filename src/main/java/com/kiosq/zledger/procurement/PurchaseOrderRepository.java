@@ -1,5 +1,6 @@
 package com.kiosq.zledger.procurement;
 
+import com.kiosq.zledger.infrastructure.db.Dialect;
 import com.kiosq.zledger.procurement.PurchaseOrderResponse.ReceiptLine;
 import com.kiosq.zledger.procurement.PurchaseOrderResponse.Status;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +39,7 @@ class PurchaseOrderRepository {
     }
 
     private final JdbcClient jdbc;
+    private final Dialect dialect;
 
     void insert(UUID id, String number, PurchaseOrderRequest.Create request, String note, String actor, String key,
                 String hash) {
@@ -60,14 +62,13 @@ class PurchaseOrderRepository {
     }
 
     void updateHeader(UUID id, LocalDate expectedOn, String note) {
-        jdbc.sql("UPDATE purchase_orders SET expected_on = ?, note = ?, updated_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE purchase_orders SET expected_on = ?, note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                 .params(expectedOn, note, id).update();
     }
 
     /** Menyeri permintaan dengan kunci yang sama dari orang yang sama sampai transaksi selesai. */
     void serialize(String scope, String key) {
-        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").param(scope + ":" + key)
-                .query((rs, n) -> 0).single();
+        dialect.lock(scope + ":" + key);
     }
 
     Optional<Order> findByKey(String actor, String key) {
@@ -87,7 +88,7 @@ class PurchaseOrderRepository {
 
     /** @param dcId {@code null} berarti semua pusat distribusi */
     List<Order> search(UUID dcId, Collection<Status> statuses, int page, int size) {
-        return filtered("SELECT *", dcId, statuses, " ORDER BY created_at DESC, id LIMIT :size OFFSET :offset")
+        return filtered("SELECT *", dcId, statuses, " ORDER BY created_at DESC, id OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY")
                 .param("size", size).param("offset", (long) page * size).query(PurchaseOrderRepository::order).list();
     }
 
@@ -96,29 +97,32 @@ class PurchaseOrderRepository {
     }
 
     private JdbcClient.StatementSpec filtered(String select, UUID dcId, Collection<Status> statuses, String suffix) {
-        JdbcClient.StatementSpec spec = jdbc.sql(select + " FROM purchase_orders WHERE TRUE"
+        JdbcClient.StatementSpec spec = jdbc.sql(select + " FROM purchase_orders WHERE 1 = 1"
                 + (dcId == null ? "" : " AND dc_id = :dc")
-                + (statuses.isEmpty() ? "" : " AND status = ANY(:statuses)") + suffix);
+                + (statuses.isEmpty() ? "" : " AND status IN (:statuses)") + suffix);
         if (dcId != null) {
             spec = spec.param("dc", dcId);
         }
         return statuses.isEmpty() ? spec
-                : spec.param("statuses", statuses.stream().map(Status::name).toArray(String[]::new));
+                : spec.param("statuses", statuses.stream().map(Status::name).toList());
     }
 
     Map<UUID, List<Item>> items(Collection<UUID> poIds) {
+        if (poIds.isEmpty()) {
+            return Map.of();
+        }
         return jdbc.sql("""
-                SELECT po_id, sku, product_name AS name, quantity, unit_cost::bigint AS unit_cost,
+                SELECT po_id, sku, product_name AS name, quantity, unit_cost,
                        received_quantity AS received
-                  FROM purchase_order_items WHERE po_id = ANY(?) ORDER BY product_name, sku
-                """).param(poIds.toArray(UUID[]::new)).query(Item.class).list().stream()
+                  FROM purchase_order_items WHERE po_id IN (:ids) ORDER BY product_name, sku
+                """).param("ids", poIds).query(Item.class).list().stream()
                 .collect(Collectors.groupingBy(Item::poId));
     }
 
     void setStatus(UUID id, Status status) {
         jdbc.sql("""
-                UPDATE purchase_orders SET status = :status, updated_at = now(),
-                       ordered_at = CASE WHEN :status = 'ORDERED' THEN now() ELSE ordered_at END
+                UPDATE purchase_orders SET status = :status, updated_at = CURRENT_TIMESTAMP,
+                       ordered_at = CASE WHEN :status = 'ORDERED' THEN CURRENT_TIMESTAMP ELSE ordered_at END
                  WHERE id = :id
                 """).param("status", status.name()).param("id", id).update();
     }
@@ -136,8 +140,11 @@ class PurchaseOrderRepository {
     Map<UUID, List<ReceiptLine>> receiptLines(Collection<UUID> receiptIds) {
         record Line(UUID receiptId, ReceiptLine line) {
         }
-        return jdbc.sql("SELECT * FROM goods_receipt_items WHERE receipt_id = ANY(?) ORDER BY line_no")
-                .param(receiptIds.toArray(UUID[]::new))
+        if (receiptIds.isEmpty()) {
+            return Map.of();
+        }
+        return jdbc.sql("SELECT * FROM goods_receipt_items WHERE receipt_id IN (:ids) ORDER BY line_no")
+                .param("ids", receiptIds)
                 .query((rs, n) -> new Line(rs.getObject("receipt_id", UUID.class),
                         new ReceiptLine(rs.getString("sku"), rs.getString("lot_code"), date(rs, "expires_on"),
                                 rs.getInt("accepted_quantity"), rs.getInt("rejected_quantity"),
@@ -170,10 +177,10 @@ class PurchaseOrderRepository {
     /** Harga beli terakhir dari supplier ini, 0 bila belum pernah. */
     long lastCost(UUID supplierId, String sku) {
         return jdbc.sql("""
-                SELECT i.unit_cost::bigint FROM purchase_order_items i JOIN purchase_orders o ON o.id = i.po_id
+                SELECT i.unit_cost FROM purchase_order_items i JOIN purchase_orders o ON o.id = i.po_id
                  WHERE i.sku = ? AND o.supplier_id = ? AND i.unit_cost > 0 AND o.status <> 'CANCELLED'
-                 ORDER BY o.created_at DESC LIMIT 1
-                """).params(sku, supplierId).query(Long.class).optional().orElse(0L);
+                 ORDER BY o.created_at DESC FETCH NEXT 1 ROWS ONLY
+                """).params(sku, supplierId).query((rs, n) -> rs.getLong(1)).optional().orElse(0L);
     }
 
     private static Order order(ResultSet rs, int row) throws SQLException {

@@ -1,5 +1,6 @@
 package com.kiosq.zledger.inventory;
 
+import com.kiosq.zledger.infrastructure.db.Dialect;
 import com.kiosq.zledger.inventory.StockPort.Lot;
 import com.kiosq.zledger.inventory.StockPort.Share;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +27,7 @@ class LotRepository {
 
     /** Batch yang ditarik atau lewat tanggal tidak boleh dijual. */
     private static final String BLOCKED = "(l.status = 'RECALLED' OR l.expires_on < :today)";
+    private static final String IS_BLOCKED = "CASE WHEN " + BLOCKED + " THEN 1 ELSE 0 END AS blocked";
 
     record OnShelf(UUID lotId, String code, boolean recalled, boolean blocked, int onHand) {
     }
@@ -40,21 +42,23 @@ class LotRepository {
     }
 
     private final JdbcClient jdbc;
+    private final Dialect dialect;
 
     void create(String sku, String code, LocalDate expiresOn) {
-        jdbc.sql("INSERT INTO stock_lots (sku, lot_code, expires_on) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")
-                .params(sku, code, expiresOn).update();
+        dialect.insertIfAbsent("stock_lots", "uk_stock_lots", "id, sku, lot_code, expires_on",
+                UUID.randomUUID(), sku, code, expiresOn);
     }
 
     /** Dibagi dengan transaksi lain, tetapi penarikan batch ini menunggu sampai transaksi pemanggil selesai. */
     Lot share(String sku, String code, LocalDate today) {
-        return jdbc.sql("SELECT l.*, " + BLOCKED + " AS blocked FROM stock_lots l WHERE sku = :sku AND lot_code = :code FOR SHARE")
+        dialect.lockShared(lotsOf(sku));
+        return jdbc.sql("SELECT l.*, " + IS_BLOCKED + " FROM stock_lots l WHERE sku = :sku AND lot_code = :code")
                 .param("sku", sku).param("code", code).param("today", today).query(LotRepository::lot).single();
     }
 
     List<Lot> find(Collection<UUID> ids, LocalDate today) {
-        return jdbc.sql("SELECT l.*, " + BLOCKED + " AS blocked FROM stock_lots l WHERE id = ANY(:ids)")
-                .param("ids", ids.toArray(UUID[]::new)).param("today", today).query(LotRepository::lot).list();
+        return jdbc.sql("SELECT l.*, " + IS_BLOCKED + " FROM stock_lots l WHERE id IN (:ids)")
+                .param("ids", ids).param("today", today).query(LotRepository::lot).list();
     }
 
     Optional<Lot> find(UUID id, LocalDate today) {
@@ -63,19 +67,17 @@ class LotRepository {
 
     /** Yang paling cepat kedaluwarsa lebih dulu. Pemanggil sudah mengunci saldo stoknya. */
     List<OnShelf> onShelf(UUID locationId, String sku, LocalDate today) {
-        return jdbc.sql("SELECT l.id AS lot_id, l.lot_code AS code, l.status = 'RECALLED' AS recalled, "
-                        + "coalesce(" + BLOCKED + ", FALSE) AS blocked, b.on_hand"
+        dialect.lockShared(lotsOf(sku));
+        return jdbc.sql("SELECT l.id AS lot_id, l.lot_code AS code, "
+                        + "CASE WHEN l.status = 'RECALLED' THEN 1 ELSE 0 END AS recalled, " + IS_BLOCKED + ", b.on_hand"
                         + "  FROM lot_balances b JOIN stock_lots l ON l.id = b.lot_id"
                         + " WHERE b.location_id = :location AND b.sku = :sku AND b.on_hand > 0"
-                        + " ORDER BY l.expires_on NULLS LAST, l.created_at, l.id FOR SHARE OF l")
+                        + " ORDER BY l.expires_on NULLS LAST, l.created_at, l.id")
                 .param("today", today).param("location", locationId).param("sku", sku).query(OnShelf.class).list();
     }
 
     void move(long movementId, UUID locationId, String sku, UUID lotId, int delta) {
-        jdbc.sql("""
-                INSERT INTO lot_balances (location_id, lot_id, sku, on_hand) VALUES (:location, :lot, :sku, 0)
-                ON CONFLICT DO NOTHING
-                """).param("location", locationId).param("lot", lotId).param("sku", sku).update();
+        dialect.insertIfAbsent("lot_balances", "pk_lot_balances", "location_id, lot_id, sku", locationId, lotId, sku);
         jdbc.sql("UPDATE lot_balances SET on_hand = on_hand + ? WHERE lot_id = ? AND location_id = ?")
                 .params(delta, lotId, locationId).update();
         jdbc.sql("INSERT INTO stock_movement_lots (movement_id, lot_id, quantity) VALUES (?, ?, ?)")
@@ -90,7 +92,7 @@ class LotRepository {
     /** Batch yang dibawa pembeli untuk satu baris pesanan, dikurangi yang sudah dikembalikan. */
     List<Share> withBuyer(UUID orderItemId, String sku) {
         return jdbc.sql("""
-                SELECT ml.lot_id, -sum(ml.quantity)::int AS quantity
+                SELECT ml.lot_id, -sum(ml.quantity) AS quantity
                   FROM stock_movements m JOIN stock_movement_lots ml ON ml.movement_id = m.id
                  WHERE m.source_type IN ('ORDER', 'ORDER_REFUND') AND m.source_line = ? AND m.sku = ?
                  GROUP BY ml.lot_id HAVING sum(ml.quantity) < 0 ORDER BY ml.lot_id
@@ -105,18 +107,19 @@ class LotRepository {
     }
 
     void quarantine(UUID locationId, UUID lotId, String sku, int quantity, String reason) {
-        jdbc.sql("""
-                INSERT INTO quarantined_stock (location_id, lot_id, sku, quantity, reason) VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (lot_id, location_id) DO UPDATE
-                   SET quantity = quarantined_stock.quantity + excluded.quantity, reason = excluded.reason,
-                       removed_by = NULL, removed_at = NULL
-                """).params(locationId, lotId, sku, quantity, reason).update();
+        if (dialect.insertIfAbsent("quarantined_stock", "pk_quarantined_stock",
+                "location_id, lot_id, sku, quantity, reason", locationId, lotId, sku, quantity, reason) == 0) {
+            jdbc.sql("""
+                    UPDATE quarantined_stock SET quantity = quantity + ?, reason = ?, removed_by = NULL, removed_at = NULL
+                     WHERE lot_id = ? AND location_id = ?
+                    """).params(quantity, reason, lotId, locationId).update();
+        }
     }
 
     /** @return false bila jumlahnya bukan lagi {@code quantity}, atau tidak ada yang dikarantina */
     boolean confirmRemoved(UUID locationId, UUID lotId, int quantity, String actor) {
         return jdbc.sql("""
-                UPDATE quarantined_stock SET removed_by = coalesce(removed_by, ?), removed_at = coalesce(removed_at, now())
+                UPDATE quarantined_stock SET removed_by = coalesce(removed_by, ?), removed_at = coalesce(removed_at, CURRENT_TIMESTAMP)
                  WHERE location_id = ? AND lot_id = ? AND quantity = ?
                 """).params(actor, locationId, lotId, quantity).update() == 1;
     }
@@ -131,9 +134,10 @@ class LotRepository {
                 SELECT q.location_id, q.lot_id, l.lot_code, l.expires_on, q.sku, q.quantity, q.reason,
                        q.removed_by, q.removed_at, q.created_at
                   FROM quarantined_stock q JOIN stock_lots l ON l.id = q.lot_id
-                 WHERE q.location_id = :location AND (NOT :open OR q.removed_at IS NULL)
-                 ORDER BY q.removed_at IS NOT NULL, q.created_at DESC, q.lot_id LIMIT :size OFFSET :offset
-                """).param("location", locationId).param("open", openOnly).param("size", size)
+                 WHERE q.location_id = :location
+                """ + (openOnly ? " AND q.removed_at IS NULL" : "") + """
+                 ORDER BY CASE WHEN q.removed_at IS NULL THEN 0 ELSE 1 END, q.created_at DESC, q.lot_id OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY
+                """).param("location", locationId).param("size", size)
                 .param("offset", (long) page * size)
                 .query((rs, n) -> new QuarantineResponse(rs.getObject("location_id", UUID.class),
                         rs.getObject("lot_id", UUID.class), rs.getString("lot_code"), date(rs, "expires_on"),
@@ -142,15 +146,15 @@ class LotRepository {
     }
 
     long countQuarantined(UUID locationId, boolean openOnly) {
-        return jdbc.sql("SELECT count(*) FROM quarantined_stock WHERE location_id = ? AND (NOT ? OR removed_at IS NULL)")
-                .params(locationId, openOnly).query(Long.class).single();
+        return jdbc.sql("SELECT count(*) FROM quarantined_stock WHERE location_id = ?"
+                        + (openOnly ? " AND removed_at IS NULL" : "")).param(locationId).query(Long.class).single();
     }
 
     /** Batch di satu lokasi, yang paling cepat kedaluwarsa lebih dulu. */
     List<LotStockResponse> stock(UUID locationId, Collection<String> skus, LocalDate before, LocalDate today,
                                  int page, int size) {
         return filteredStock("SELECT b.lot_id, l.lot_code, l.expires_on, l.status, b.sku, b.on_hand", locationId, skus,
-                before, " ORDER BY l.expires_on NULLS LAST, b.sku, l.lot_code LIMIT :size OFFSET :offset")
+                before, " ORDER BY l.expires_on NULLS LAST, b.sku, l.lot_code OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY")
                 .param("size", size).param("offset", (long) page * size)
                 .query((rs, n) -> {
                     LocalDate expires = date(rs, "expires_on");
@@ -169,27 +173,28 @@ class LotRepository {
                                                    LocalDate before, String suffix) {
         String sql = select + " FROM lot_balances b JOIN stock_lots l ON l.id = b.lot_id"
                 + " WHERE b.location_id = :location AND b.on_hand > 0"
-                + (skus == null ? "" : " AND b.sku = ANY(:skus)")
+                + (skus == null ? "" : skus.isEmpty() ? " AND 1 = 0" : " AND b.sku IN (:skus)")
                 + (before == null ? "" : " AND l.expires_on <= :before") + suffix;
         JdbcClient.StatementSpec spec = jdbc.sql(sql).param("location", locationId);
-        if (skus != null) {
-            spec = spec.param("skus", skus.toArray(String[]::new));
+        if (skus != null && !skus.isEmpty()) {
+            spec = spec.param("skus", skus);
         }
         return before == null ? spec : spec.param("before", before);
     }
 
     /** Batch yang kodenya memuat {@code q}, atau milik salah satu barang itu. Terbaru lebih dulu. */
     List<Lot> search(String like, Collection<String> skus, LocalDate today, int limit) {
-        return jdbc.sql("SELECT l.*, " + BLOCKED + " AS blocked FROM stock_lots l"
-                        + " WHERE lower(lot_code) LIKE :like OR sku = ANY(:skus) ORDER BY created_at DESC, id LIMIT :limit")
-                .param("like", like).param("skus", skus.toArray(String[]::new)).param("today", today)
-                .param("limit", limit).query(LotRepository::lot).list();
+        JdbcClient.StatementSpec spec = jdbc.sql("SELECT l.*, " + IS_BLOCKED + " FROM stock_lots l"
+                        + " WHERE lower(lot_code) LIKE :like ESCAPE '\\'" + (skus.isEmpty() ? "" : " OR sku IN (:skus)")
+                        + " ORDER BY created_at DESC, id FETCH NEXT :limit ROWS ONLY")
+                .param("like", like).param("today", today).param("limit", limit);
+        return (skus.isEmpty() ? spec : spec.param("skus", skus)).query(LotRepository::lot).list();
     }
 
     List<LotTraceResponse.Place> places(UUID lotId) {
         return jdbc.sql("""
                 SELECT location_id, coalesce(b.on_hand, 0) AS on_hand, coalesce(q.quantity, 0) AS quarantined,
-                       q.removed_at IS NOT NULL AS removed
+                       CASE WHEN q.removed_at IS NULL THEN 0 ELSE 1 END AS removed
                   FROM (SELECT * FROM lot_balances WHERE lot_id = :lot) b
                   FULL JOIN (SELECT * FROM quarantined_stock WHERE lot_id = :lot) q USING (location_id)
                  WHERE coalesce(b.on_hand, 0) + coalesce(q.quantity, 0) > 0 ORDER BY location_id
@@ -208,14 +213,14 @@ class LotRepository {
     /** Pesanan yang masih membawa barang dari batch ini. */
     List<Sold> sales(UUID lotId, int limit) {
         return jdbc.sql("""
-                SELECT r.order_id, r.location_id, -sum(ml.quantity)::int AS quantity
+                SELECT r.order_id, r.location_id, -sum(ml.quantity) AS quantity
                   FROM stock_movement_lots ml
                   JOIN stock_movements m ON m.id = ml.movement_id AND m.source_type IN ('ORDER', 'ORDER_REFUND')
-                  JOIN stock_reservations r ON r.order_item_id = m.source_line::uuid AND r.sku = m.sku
+                  JOIN stock_reservations r ON r.order_item_id = %s AND r.sku = m.sku
                  WHERE ml.lot_id = :lot
                  GROUP BY r.order_id, r.location_id HAVING sum(ml.quantity) < 0
-                 ORDER BY r.order_id LIMIT :limit
-                """).param("lot", lotId).param("limit", limit).query(Sold.class).list();
+                 ORDER BY r.order_id FETCH NEXT :limit ROWS ONLY
+                """.formatted(dialect.uuid("m.source_line"))).param("lot", lotId).param("limit", limit).query(Sold.class).list();
     }
 
     long sold(UUID lotId) {
@@ -227,11 +232,15 @@ class LotRepository {
 
     /** @return false bila batch ini sudah pernah ditarik */
     boolean recall(UUID lotId, String number, String reason, String actor) {
+        dialect.lock(lotsOf(jdbc.sql("SELECT sku FROM stock_lots WHERE id = ?").param(lotId).query(String.class).single()));
         jdbc.sql("UPDATE stock_lots SET status = 'RECALLED' WHERE id = ?").param(lotId).update();
-        return jdbc.sql("""
-                INSERT INTO recalls (recall_number, lot_id, reason, created_by) VALUES (?, ?, ?, ?)
-                ON CONFLICT (lot_id) DO NOTHING
-                """).params(number, lotId, reason, actor).update() == 1;
+        return dialect.insertIfAbsent("recalls", "uk_recalls_lot", "id, recall_number, lot_id, reason, created_by",
+                UUID.randomUUID(), number, lotId, reason, actor) == 1;
+    }
+
+    /** Pemakai batch memegangnya bersama; penarikan menunggu semuanya selesai. */
+    private static String lotsOf(String sku) {
+        return "lots:" + sku;
     }
 
     private static final String RECALLS = """
@@ -244,8 +253,8 @@ class LotRepository {
             """;
 
     List<RecallResponse> recalls(int page, int size) {
-        return jdbc.sql(RECALLS + " ORDER BY r.created_at DESC, r.id LIMIT ? OFFSET ?")
-                .params(size, (long) page * size).query(LotRepository::recall).list();
+        return jdbc.sql(RECALLS + " ORDER BY r.created_at DESC, r.id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY")
+                .params((long) page * size, size).query(LotRepository::recall).list();
     }
 
     Optional<RecallResponse> recallOf(UUID lotId) {

@@ -4,16 +4,13 @@ import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /**
- * Satu-satunya pintu modul lain ke stok (ADR-007, ADR-011). Hanya modul ini yang mengubah stok.
+ * Pintu modul pembelian ke stok (ADR-007, ADR-011). Hanya modul ini yang mengubah stok. Modul pesanan dan belanja cukup
+ * memakai {@link OrderStock}.
  */
-public interface StockPort {
-
-    /** Sampai jumlah ini stok disebut menipis di rak pembeli. Batas pengisian ulang diatur per barang di reorder_rules. */
-    int LOW = 10;
+public interface StockPort extends OrderStock {
 
     enum MovementType { INITIAL, SALE, RETURN, RECEIPT, TRANSFER_OUT, TRANSFER_IN, ADJUSTMENT, RECALL, EXPIRED }
 
@@ -58,44 +55,6 @@ public interface StockPort {
     /** Mencatat semua baris dalam satu transaksi, atau tidak sama sekali. */
     List<Posted> post(List<Movement> movements);
 
-    /** Kebutuhan satu baris pesanan atas satu barang satuan; isi paket menjadi beberapa baris. */
-    record Need(UUID orderItemId, String sku, int quantity) {
-    }
-
-    /** Sebagian dari satu baris pesanan: {@code part} dari {@code whole} yang dipesan. */
-    record Portion(UUID orderItemId, int part, int whole) {
-    }
-
-    /**
-     * Menahan stok untuk satu pesanan, semua barang atau tidak sama sekali.
-     *
-     * @throws InsufficientStockException bila satu barang kurang atau tidak dijual di lokasi ini
-     */
-    void reserve(UUID orderId, UUID locationId, List<Need> needs);
-
-    /** Pesanan dibayar: stok yang ditahan tidak lagi bisa kedaluwarsa. */
-    void commit(UUID orderId);
-
-    /** Pesanan batal atau kedaluwarsa: semua stok yang ditahan bisa dijual lagi. */
-    void release(UUID orderId);
-
-    /** Sebagian barang batal sebelum diserahkan: stok yang ditahan untuknya dilepas. */
-    void releasePortions(UUID orderId, List<Portion> portions);
-
-    /** Barang keluar dari rak: stok yang ditahan menjadi penjualan. */
-    void fulfil(UUID orderId, String actor);
-
-    /** Barang yang sudah diserahkan kembali ke rak. {@code sourceId} mencegah pengembalian yang sama dicatat dua kali. */
-    void takeBack(UUID orderId, String sourceId, List<Portion> portions, String actor);
-
-    /** SKU barang satuan yang dijual di lokasi ini, termasuk yang sedang habis. */
-    Set<String> assortment(UUID locationId);
-
-    /** Stok yang bisa dijual per lokasi lalu per SKU. Barang yang tidak dijual di sana tidak ikut. */
-    Map<UUID, Map<String, Integer>> available(Collection<String> skus);
-
-    Map<String, Integer> available(UUID locationId, Collection<String> skus);
-
     /** Batch yang sedang di jalan. Diisi modul pembelian, yang memiliki pengirimannya. */
     interface Transit {
 
@@ -103,11 +62,5 @@ public interface StockPort {
         }
 
         List<Load> carrying(UUID lotId);
-    }
-
-    /** Nomor pesanan untuk pelacakan batch. Diisi modul pesanan. */
-    interface OrderNumbers {
-
-        Map<UUID, String> numbers(Collection<UUID> orderIds);
     }
 }

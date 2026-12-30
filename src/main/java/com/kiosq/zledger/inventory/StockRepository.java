@@ -1,14 +1,19 @@
 package com.kiosq.zledger.inventory;
 
+import com.kiosq.zledger.infrastructure.db.Dialect;
 import com.kiosq.zledger.inventory.StockPort.Movement;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -29,9 +34,11 @@ class StockRepository {
     record Recorded(long id, String type, int delta, int balanceAfter) {
     }
 
-    record Reservation(UUID id, UUID orderItemId, UUID locationId, String sku, int quantity, int released) {
+    record Reservation(UUID id, UUID orderItemId, UUID locationId, String sku, int quantity, int released,
+                       String status) {
+        /** Yang masih ditahan. Sesudah diserahkan atau dilepas tidak ada lagi, jadi langkah yang diulang tidak berbuat apa-apa. */
         int open() {
-            return quantity - released;
+            return "FULFILLED".equals(status) ? 0 : quantity - released;
         }
     }
 
@@ -45,10 +52,10 @@ class StockRepository {
     }
 
     private final JdbcClient jdbc;
+    private final Dialect dialect;
 
     Balance lock(UUID locationId, String sku) {
-        jdbc.sql("INSERT INTO stock_balances (location_id, sku) VALUES (?, ?) ON CONFLICT DO NOTHING")
-                .params(locationId, sku).update();
+        dialect.insertIfAbsent("stock_balances", "pk_stock_balances", "location_id, sku", locationId, sku);
         return jdbc.sql("""
                 SELECT location_id, sku, on_hand, reserved FROM stock_balances
                  WHERE location_id = ? AND sku = ? FOR UPDATE
@@ -64,57 +71,73 @@ class StockRepository {
     }
 
     long record(Movement m, int balanceAfter) {
-        jdbc.sql("UPDATE stock_balances SET on_hand = ?, updated_at = now() WHERE location_id = ? AND sku = ?")
+        jdbc.sql("UPDATE stock_balances SET on_hand = ?, updated_at = CURRENT_TIMESTAMP WHERE location_id = ? AND sku = ?")
                 .params(balanceAfter, m.locationId(), m.sku()).update();
-        return jdbc.sql("""
+        KeyHolder id = new GeneratedKeyHolder();
+        jdbc.sql("""
                 INSERT INTO stock_movements (location_id, sku, movement_type, quantity_delta, balance_after,
                                              source_type, source_id, source_line, actor)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """).params(m.locationId(), m.sku(), m.type().name(), m.delta(), balanceAfter,
-                m.sourceType(), m.sourceId(), m.sourceLine(), m.actor()).query(Long.class).single();
+                m.sourceType(), m.sourceId(), m.sourceLine(), m.actor()).update(id, "id");
+        return Objects.requireNonNull(id.getKey()).longValue();
     }
 
     /** @return false bila stok yang bisa dijual kurang, atau barang tidak dijual di lokasi ini */
     boolean hold(UUID locationId, String sku, int quantity) {
         return jdbc.sql("""
-                UPDATE stock_balances SET reserved = reserved + :quantity, updated_at = now()
+                UPDATE stock_balances SET reserved = reserved + :quantity, updated_at = CURRENT_TIMESTAMP
                  WHERE location_id = :location AND sku = :sku AND on_hand - reserved >= :quantity
                 """).param("quantity", quantity).param("location", locationId).param("sku", sku).update() == 1;
     }
 
     void unhold(UUID locationId, String sku, int quantity) {
         jdbc.sql("""
-                UPDATE stock_balances SET reserved = reserved - ?, updated_at = now()
+                UPDATE stock_balances SET reserved = reserved - ?, updated_at = CURRENT_TIMESTAMP
                  WHERE location_id = ? AND sku = ?
                 """).params(quantity, locationId, sku).update();
     }
 
     void addReservation(UUID orderId, UUID locationId, StockPort.Need need) {
         jdbc.sql("""
-                INSERT INTO stock_reservations (order_id, order_item_id, location_id, sku, quantity)
-                VALUES (?, ?, ?, ?, ?)
-                """).params(orderId, need.orderItemId(), locationId, need.sku(), need.quantity()).update();
+                INSERT INTO stock_reservations (id, order_id, order_item_id, location_id, sku, quantity)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """).params(UUID.randomUUID(), orderId, need.orderItemId(), locationId, need.sku(), need.quantity()).update();
     }
 
-    /** Menurut urutan kunci stok. Pemanggil sudah memegang kunci pesanannya. */
+    /** Dikunci, supaya langkah yang dikirim ulang untuk pesanan yang sama antre. Menurut urutan kunci stok. */
     List<Reservation> reservations(UUID orderId) {
         return jdbc.sql("""
-                SELECT id, order_item_id, location_id, sku, quantity, released_quantity AS released
-                  FROM stock_reservations WHERE order_id = ? ORDER BY sku COLLATE "C", order_item_id
-                """).param(orderId).query(Reservation.class).list();
+                SELECT id, order_item_id, location_id, sku, quantity, released_quantity AS released, status
+                  FROM stock_reservations WHERE order_id = ? FOR UPDATE
+                """).param(orderId).query(Reservation.class).list().stream()
+                .sorted(Comparator.comparing(Reservation::sku).thenComparing(r -> r.orderItemId().toString())).toList();
     }
 
     void commitReservations(UUID orderId) {
         jdbc.sql("""
-                UPDATE stock_reservations SET status = 'COMMITTED', updated_at = now()
+                UPDATE stock_reservations SET status = 'COMMITTED', updated_at = CURRENT_TIMESTAMP
                  WHERE order_id = ? AND status = 'ACTIVE'
                 """).param(orderId).update();
+    }
+
+    void uncommitReservations(UUID orderId) {
+        jdbc.sql("""
+                UPDATE stock_reservations SET status = 'ACTIVE', updated_at = CURRENT_TIMESTAMP
+                 WHERE order_id = ? AND status = 'COMMITTED'
+                """).param(orderId).update();
+    }
+
+    /** @return false bila pekerjaan ini sudah pernah selesai */
+    boolean firstTime(String operation, String sourceId) {
+        return dialect.insertIfAbsent("stock_operations", "pk_stock_operations", "operation, source_id",
+                operation, sourceId) == 1;
     }
 
     void releaseReservation(UUID id, int quantity) {
         jdbc.sql("""
                 UPDATE stock_reservations
-                   SET released_quantity = released_quantity + :quantity, updated_at = now(),
+                   SET released_quantity = released_quantity + :quantity, updated_at = CURRENT_TIMESTAMP,
                        status = CASE WHEN released_quantity + :quantity = quantity THEN 'RELEASED' ELSE status END
                  WHERE id = :id
                 """).param("quantity", quantity).param("id", id).update();
@@ -122,7 +145,7 @@ class StockRepository {
 
     void fulfilReservations(UUID orderId) {
         jdbc.sql("""
-                UPDATE stock_reservations SET status = 'FULFILLED', updated_at = now()
+                UPDATE stock_reservations SET status = 'FULFILLED', updated_at = CURRENT_TIMESTAMP
                  WHERE order_id = ? AND status = 'COMMITTED'
                 """).param(orderId).update();
     }
@@ -133,17 +156,19 @@ class StockRepository {
     }
 
     List<Balance> balances(UUID locationId, Collection<String> skus) {
-        return jdbc.sql("""
-                SELECT location_id, sku, on_hand, reserved FROM stock_balances
-                 WHERE sku = ANY(:skus) AND (cast(:location AS uuid) IS NULL OR location_id = :location)
-                """).param("skus", skus.toArray(String[]::new)).param("location", locationId)
-                .query(Balance.class).list();
+        if (skus.isEmpty()) {
+            return List.of();
+        }
+        JdbcClient.StatementSpec spec = jdbc.sql("SELECT location_id, sku, on_hand, reserved FROM stock_balances"
+                + " WHERE sku IN (:skus)" + (locationId == null ? "" : " AND location_id = :location"))
+                .param("skus", skus);
+        return (locationId == null ? spec : spec.param("location", locationId)).query(Balance.class).list();
     }
 
     /** Yang paling sedikit lebih dulu: itu yang perlu dilihat petugas. */
     List<Balance> page(UUID locationId, Collection<String> skus, Integer atMost, int page, int size) {
         return filtered("SELECT location_id, sku, on_hand, reserved", locationId, skus, atMost,
-                " ORDER BY on_hand - reserved, sku LIMIT :size OFFSET :offset")
+                " ORDER BY on_hand - reserved, sku OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY")
                 .param("size", size).param("offset", (long) page * size).query(Balance.class).list();
     }
 
@@ -155,14 +180,14 @@ class StockRepository {
                                               Integer atMost, String suffix) {
         StringBuilder sql = new StringBuilder(select).append(" FROM stock_balances WHERE location_id = :location");
         if (skus != null) {
-            sql.append(" AND sku = ANY(:skus)");
+            sql.append(skus.isEmpty() ? " AND 1 = 0" : " AND sku IN (:skus)");
         }
         if (atMost != null) {
             sql.append(" AND on_hand - reserved <= :atMost");
         }
         JdbcClient.StatementSpec spec = jdbc.sql(sql.append(suffix).toString()).param("location", locationId);
-        if (skus != null) {
-            spec = spec.param("skus", skus.toArray(String[]::new));
+        if (skus != null && !skus.isEmpty()) {
+            spec = spec.param("skus", skus);
         }
         return atMost == null ? spec : spec.param("atMost", atMost);
     }
@@ -172,7 +197,7 @@ class StockRepository {
                         SELECT id, sku, movement_type, quantity_delta, balance_after, source_type, source_id, actor,
                                created_at
                           FROM stock_movements WHERE location_id = :location AND sku = :sku
-                         ORDER BY id DESC LIMIT :size OFFSET :offset
+                         ORDER BY id DESC OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY
                         """).param("location", locationId).param("sku", sku)
                 .param("size", size).param("offset", (long) page * size)
                 .query((rs, n) -> {
@@ -192,7 +217,7 @@ class StockRepository {
     Totals totals() {
         return jdbc.sql("""
                 SELECT (SELECT count(*) FROM stock_balances) AS balances,
-                       (SELECT count(*) FROM stock_movements) AS movements
+                       (SELECT count(*) FROM stock_movements) AS movements FROM (SELECT 1 AS one) x
                 """).query(Totals.class).single();
     }
 
@@ -203,7 +228,7 @@ class StockRepository {
                   FROM stock_balances b
                   FULL JOIN (SELECT location_id, sku, sum(quantity_delta) AS total
                                FROM stock_movements GROUP BY location_id, sku) m USING (location_id, sku)
-                 WHERE b.sku IS NULL OR b.on_hand <> coalesce(m.total, 0)
+                 WHERE b.on_hand IS NULL OR b.on_hand <> coalesce(m.total, 0)
                  ORDER BY location_id, sku
                 """).query(Mismatch.class).list();
     }

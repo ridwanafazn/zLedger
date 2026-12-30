@@ -137,6 +137,24 @@ public class FinLedgerMetrics {
                 .increment(count);
     }
 
+    /** @param outcome COMPLETED, atau COMPENSATED bila ditolak dan langkah sebelumnya dibatalkan */
+    public void sagaFinished(String kind, String outcome) {
+        Counter.builder("finledger.saga.finished")
+                .description("Jumlah saga pesanan yang selesai")
+                .tag("kind", kind)
+                .tag("outcome", outcome)
+                .register(registry)
+                .increment();
+    }
+
+    public void sagaPostponed(String kind) {
+        Counter.builder("finledger.saga.postponed")
+                .description("Jumlah percobaan saga yang hasilnya belum diketahui dan diulang nanti")
+                .tag("kind", kind)
+                .register(registry)
+                .increment();
+    }
+
     public void messageDeadLettered(String topic) {
         Counter.builder("finledger.kafka.dead_lettered")
                 .description("Jumlah pesan yang dipindah ke topik .dlt setelah gagal diproses")

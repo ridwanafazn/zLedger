@@ -1,7 +1,7 @@
 package com.kiosq.zledger.infrastructure.security;
 
 import com.kiosq.zledger.domain.enums.UserRole;
-import com.kiosq.zledger.repository.UserRoleLocationRepository;
+import com.kiosq.zledger.service.LocationPort;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,7 +29,7 @@ public class LocationAccess {
     private static final String PREFIX = "finledger:auth:locations:";
     private static final Duration TTL = Duration.ofSeconds(60);
 
-    private final UserRoleLocationRepository repository;
+    private final LocationPort locations;
     private final StringRedisTemplate redisTemplate;
 
     public boolean canAccess(Authentication authentication, UUID locationId, UserRole... allowed) {
@@ -82,16 +82,10 @@ public class LocationAccess {
             }
         } catch (RuntimeException ex) {
             log.warn("Cache lokasi tidak bisa dibaca: {}", ex.getMessage());
-            return load(username);
+            return locations.grants(username);
         }
-        Set<String> grants = load(username);
+        Set<String> grants = locations.grants(username);
         redisTemplate.opsForValue().set(key, String.join(",", grants), TTL);
         return grants;
-    }
-
-    private Set<String> load(String username) {
-        return repository.findByUsername(username).stream()
-                .map(grant -> grant.getRole() + ":" + grant.getLocationId())
-                .collect(Collectors.toSet());
     }
 }

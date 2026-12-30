@@ -1,6 +1,6 @@
 package com.kiosq.zledger.procurement;
 
-import com.kiosq.zledger.catalog.CatalogPort;
+import com.kiosq.zledger.catalog.CatalogItems;
 import com.kiosq.zledger.dto.LocationResponse;
 import com.kiosq.zledger.dto.PageResponse;
 import com.kiosq.zledger.infrastructure.Documents;
@@ -12,7 +12,7 @@ import com.kiosq.zledger.procurement.PurchaseOrderRepository.Item;
 import com.kiosq.zledger.procurement.PurchaseOrderRepository.Order;
 import com.kiosq.zledger.procurement.PurchaseOrderRequest.ReceiptLine;
 import com.kiosq.zledger.procurement.PurchaseOrderResponse.Status;
-import com.kiosq.zledger.service.LocationService;
+import com.kiosq.zledger.service.LocationPort;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -45,8 +45,8 @@ class PurchaseOrderService {
     private final SupplierService suppliers;
     private final SupplierRepository supplierRepository;
     private final StockPort stock;
-    private final CatalogPort catalog;
-    private final LocationService locations;
+    private final CatalogItems catalog;
+    private final LocationPort locations;
 
     @Transactional
     public PurchaseOrderResponse create(PurchaseOrderRequest.Create request, String actor, String key) {

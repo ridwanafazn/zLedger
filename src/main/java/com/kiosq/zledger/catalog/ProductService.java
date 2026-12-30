@@ -1,13 +1,16 @@
 package com.kiosq.zledger.catalog;
 
+import com.kiosq.zledger.domain.events.ProductChangedEvent;
 import com.kiosq.zledger.dto.PageResponse;
 import com.kiosq.zledger.infrastructure.ResourceConflictException;
+import com.kiosq.zledger.infrastructure.outbox.OutboxService;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -29,12 +32,17 @@ class ProductService implements CatalogPort {
 
     private final ProductRepository repository;
     private final CatalogCache cache;
+    private final OutboxService outbox;
+    /** Kosong bila Elasticsearch tidak dipasang. */
+    private final Optional<ProductSearch> search;
     private final List<String> imageSources;
 
-    ProductService(ProductRepository repository, CatalogCache cache,
-                   @Value("${app.catalog.image-sources}") List<String> imageSources) {
+    ProductService(ProductRepository repository, CatalogCache cache, OutboxService outbox,
+                   Optional<ProductSearch> search, @Value("${app.catalog.image-sources}") List<String> imageSources) {
         this.repository = repository;
         this.cache = cache;
+        this.outbox = outbox;
+        this.search = search;
         this.imageSources = List.copyOf(imageSources);
     }
 
@@ -70,8 +78,22 @@ class ProductService implements CatalogPort {
     }
 
     private CachedPage load(ProductQuery query) {
+        if (query.q() != null) {
+            Optional<ProductIndex.Found> found = search.flatMap(s -> s.search(query));
+            if (found.isPresent()) {
+                return new CachedPage(inOrder(found.get().skus(), query), found.get().total());
+            }
+        }
         ProductRepository.Page page = repository.browse(query);
         return new CachedPage(page.content(), page.total());
+    }
+
+    /** Harga dan status dibaca dari PostgreSQL; yang baru saja dihentikan tetapi masih di indeks tidak ikut tampil. */
+    private List<ProductResponse> inOrder(List<String> skus, ProductQuery query) {
+        Map<String, ProductResponse> products = repository.findAll(skus).stream()
+                .collect(Collectors.toMap(ProductResponse::sku, Function.identity()));
+        return skus.stream().map(products::get).filter(Objects::nonNull)
+                .filter(p -> query.status() == null || query.status().equals(p.status())).toList();
     }
 
     /** Daftar barang toko diwakili sidik isinya: toko dengan barang yang sama berbagi cache. */
@@ -119,7 +141,7 @@ class ProductService implements CatalogPort {
         }
         cache.invalidateAfterCommit();
         log.info("Produk dibuat: {}", product.sku());
-        return repository.findAll(List.of(product.sku())).getFirst();
+        return published(product.sku());
     }
 
     @Transactional
@@ -142,7 +164,16 @@ class ProductService implements CatalogPort {
                 Objects.requireNonNullElse(request.imageFit(), current.imageFit()),
                 current.kind(), status, current.version(), List.of()));
         cache.invalidateAfterCommit();
-        return repository.findAll(List.of(sku)).getFirst();
+        return published(sku);
+    }
+
+    private ProductResponse published(String sku) {
+        ProductResponse product = repository.findAll(List.of(sku)).getFirst();
+        outbox.enqueue(ProductChangedEvent.TOPIC, "PRODUCT", sku, ProductChangedEvent.TYPE,
+                new ProductChangedEvent(sku, product.version(), product.name(), product.category(), product.unit(),
+                        product.price(), product.kind(), product.status(),
+                        product.components().stream().map(ProductResponse.Component::sku).toList(), Instant.now()));
+        return product;
     }
 
     private void requireStatusAllowed(ProductResponse product, String status) {

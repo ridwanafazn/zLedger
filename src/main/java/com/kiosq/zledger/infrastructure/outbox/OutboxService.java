@@ -1,7 +1,6 @@
 package com.kiosq.zledger.infrastructure.outbox;
 
-import com.kiosq.zledger.domain.entities.OutboxEvent;
-import com.kiosq.zledger.repository.OutboxEventRepository;
+import com.kiosq.zledger.infrastructure.tracing.TraceParent;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -22,24 +21,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class OutboxService {
 
-    private final OutboxEventRepository outboxEventRepository;
+    private final OutboxStore store;
     private final ObjectMapper objectMapper;
+    private final TraceParent traceParent;
 
+    /** Event versi 1. Versinya naik hanya bila pembaca lama tidak lagi bisa memahaminya (docs/events). */
     @Transactional(propagation = Propagation.MANDATORY)
-    public OutboxEvent enqueue(String topic, String aggregateType, String aggregateId,
-                               String eventType, Object payload) {
-        OutboxEvent event = OutboxEvent.builder()
-                .topic(topic)
-                .eventKey(aggregateId)
-                .aggregateType(aggregateType)
-                .aggregateId(aggregateId)
-                .eventType(eventType)
-                .payload(serialize(payload))
-                .build();
-
-        OutboxEvent saved = outboxEventRepository.save(event);
+    public void enqueue(String topic, String aggregateType, String aggregateId, String eventType, Object payload) {
+        store.insert(topic, aggregateType, aggregateId, eventType, 1, serialize(payload), traceParent.current());
         log.debug("Event outbox didaftarkan: type={}, aggregateId={}", eventType, aggregateId);
-        return saved;
     }
 
     private String serialize(Object payload) {

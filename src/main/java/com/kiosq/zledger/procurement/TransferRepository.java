@@ -67,7 +67,7 @@ class TransferRepository implements StockPort.Transit {
 
     List<Transfer> search(UUID fromId, UUID toId, Collection<Status> statuses, int page, int size) {
         return filtered("SELECT *", fromId, toId, statuses,
-                " ORDER BY created_at DESC, id LIMIT :size OFFSET :offset")
+                " ORDER BY created_at DESC, id OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY")
                 .param("size", size).param("offset", (long) page * size).query(TransferRepository::transfer).list();
     }
 
@@ -77,9 +77,9 @@ class TransferRepository implements StockPort.Transit {
 
     private JdbcClient.StatementSpec filtered(String select, UUID fromId, UUID toId, Collection<Status> statuses,
                                               String suffix) {
-        JdbcClient.StatementSpec spec = jdbc.sql(select + " FROM stock_transfers WHERE TRUE"
+        JdbcClient.StatementSpec spec = jdbc.sql(select + " FROM stock_transfers WHERE 1 = 1"
                 + (fromId == null ? "" : " AND from_id = :from") + (toId == null ? "" : " AND to_id = :to")
-                + (statuses.isEmpty() ? "" : " AND status = ANY(:statuses)") + suffix);
+                + (statuses.isEmpty() ? "" : " AND status IN (:statuses)") + suffix);
         if (fromId != null) {
             spec = spec.param("from", fromId);
         }
@@ -87,14 +87,17 @@ class TransferRepository implements StockPort.Transit {
             spec = spec.param("to", toId);
         }
         return statuses.isEmpty() ? spec
-                : spec.param("statuses", statuses.stream().map(Status::name).toArray(String[]::new));
+                : spec.param("statuses", statuses.stream().map(Status::name).toList());
     }
 
     Map<UUID, List<Item>> items(Collection<UUID> ids) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
         return jdbc.sql("""
                 SELECT transfer_id, sku, product_name AS name, quantity, sent_quantity AS sent
-                  FROM stock_transfer_items WHERE transfer_id = ANY(?) ORDER BY product_name, sku
-                """).param(ids.toArray(UUID[]::new)).query(Item.class).list().stream()
+                  FROM stock_transfer_items WHERE transfer_id IN (:ids) ORDER BY product_name, sku
+                """).param("ids", ids).query(Item.class).list().stream()
                 .collect(Collectors.groupingBy(Item::transferId));
     }
 
@@ -121,12 +124,12 @@ class TransferRepository implements StockPort.Transit {
     }
 
     void dispatched(UUID id, String actor) {
-        jdbc.sql("UPDATE stock_transfers SET status = 'IN_TRANSIT', dispatched_by = ?, dispatched_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE stock_transfers SET status = 'IN_TRANSIT', dispatched_by = ?, dispatched_at = CURRENT_TIMESTAMP WHERE id = ?")
                 .params(actor, id).update();
     }
 
     void arrived(UUID id, String actor) {
-        jdbc.sql("UPDATE stock_transfers SET status = 'RECEIVED', received_by = ?, received_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE stock_transfers SET status = 'RECEIVED', received_by = ?, received_at = CURRENT_TIMESTAMP WHERE id = ?")
                 .params(actor, id).update();
     }
 

@@ -2,6 +2,7 @@ package com.kiosq.zledger.asset;
 
 import com.kiosq.zledger.asset.AssetResponse.Kind;
 import com.kiosq.zledger.asset.AssetResponse.Status;
+import com.kiosq.zledger.infrastructure.db.Dialect;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -33,19 +34,18 @@ class AssetRepository {
     }
 
     private final JdbcClient jdbc;
+    private final Dialect dialect;
 
     /** @return false bila nomor serinya sudah terdaftar */
     boolean insert(String serial, Kind kind, Status status, UUID locationId) {
-        return jdbc.sql("""
-                INSERT INTO serialized_assets (serial, kind, status, location_id) VALUES (?, ?, ?, ?)
-                ON CONFLICT DO NOTHING
-                """).params(serial, kind.name(), status.name(), locationId).update() == 1;
+        return dialect.insertIfAbsent("serialized_assets", "pk_serialized_assets", "serial, kind, status, location_id",
+                serial, kind.name(), status.name(), locationId) == 1;
     }
 
     /** Dikunci menurut nomor seri, supaya dua penukaran bersilang tidak saling menunggu. */
     List<Asset> lock(Collection<String> serials) {
-        return jdbc.sql("SELECT * FROM serialized_assets WHERE serial = ANY(?) ORDER BY serial COLLATE \"C\" FOR UPDATE")
-                .param(serials.toArray(String[]::new)).query(AssetRepository::asset).list();
+        return jdbc.sql("SELECT * FROM serialized_assets WHERE serial IN (:serials) ORDER BY serial FOR UPDATE")
+                .param("serials", serials).query(AssetRepository::asset).list();
     }
 
     Optional<Asset> find(String serial) {
@@ -56,7 +56,7 @@ class AssetRepository {
     void place(String serial, Status status, UUID locationId, String holder) {
         jdbc.sql("""
                 UPDATE serialized_assets SET status = ?, location_id = ?, holder = ?, version = version + 1,
-                       updated_at = now() WHERE serial = ?
+                       updated_at = CURRENT_TIMESTAMP WHERE serial = ?
                 """).params(status.name(), locationId, holder, serial).update();
     }
 
@@ -69,7 +69,7 @@ class AssetRepository {
     }
 
     List<Event> events(String serial) {
-        return jdbc.sql("SELECT * FROM asset_events WHERE serial = ? ORDER BY id DESC LIMIT 100").param(serial)
+        return jdbc.sql("SELECT * FROM asset_events WHERE serial = ? ORDER BY id DESC FETCH NEXT 100 ROWS ONLY").param(serial)
                 .query((rs, n) -> new Event(EventType.valueOf(rs.getString("event_type")),
                         rs.getObject("from_location_id", UUID.class), rs.getObject("to_location_id", UUID.class),
                         rs.getString("holder"), rs.getString("note"), rs.getString("actor"),
@@ -78,11 +78,9 @@ class AssetRepository {
 
     /** @return kosong bila kuncinya sudah dipakai */
     Optional<UUID> insertSwap(UUID id, AssetRequest.Swap swap, String actor, String key) {
-        return jdbc.sql("""
-                INSERT INTO asset_swaps (id, location_id, customer, serial_out, serial_in, actor, idempotency_key)
-                VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (location_id, idempotency_key) DO NOTHING RETURNING id
-                """).params(id, swap.locationId(), swap.customer(), swap.outSerial(), swap.inSerial(), actor, key)
-                .query(UUID.class).optional();
+        return dialect.insertIfAbsent("asset_swaps", "uk_asset_swaps_idempotency",
+                "id, location_id, customer, serial_out, serial_in, actor, idempotency_key", id, swap.locationId(),
+                swap.customer(), swap.outSerial(), swap.inSerial(), actor, key) == 1 ? Optional.of(id) : Optional.empty();
     }
 
     Swap swapByKey(UUID locationId, String key) {
@@ -93,7 +91,7 @@ class AssetRepository {
     }
 
     List<Asset> search(UUID locationId, Status status, String serial, int page, int size) {
-        return filtered("SELECT *", locationId, status, serial, " ORDER BY serial LIMIT :size OFFSET :offset")
+        return filtered("SELECT *", locationId, status, serial, " ORDER BY serial OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY")
                 .param("size", size).param("offset", (long) page * size).query(AssetRepository::asset).list();
     }
 

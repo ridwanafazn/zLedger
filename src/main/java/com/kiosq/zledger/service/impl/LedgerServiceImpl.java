@@ -40,7 +40,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -81,6 +80,8 @@ public class LedgerServiceImpl implements LedgerService, OrderLedger {
     private static final BigDecimal IDR_PER_POINT = new BigDecimal("1000");
     private static final String REWARD_KEY_PREFIX = "REWARD-";
     private static final String ORDER_PAYMENT_KEY_PREFIX = "ORDER-PAY-";
+    private static final String ORDER_REFUND_KEY_PREFIX = "ORDER-REFUND-";
+    private static final String ORDER_REVOKE_KEY_PREFIX = "ORDER-REVOKE-";
     /** Satu akun potongan voucher per toko; satu akun bersama akan dikunci setiap pesanan bervoucher. */
     private static final String SUBSIDY_OWNER_PREFIX = "system-promo-";
 
@@ -220,7 +221,7 @@ public class LedgerServiceImpl implements LedgerService, OrderLedger {
     }
 
     @Override
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional
     @Timed(value = "ledger.order-payment", description = "Latency jurnal pembayaran pesanan")
     public UUID payOrder(Payment payment) {
         List<Posting> postings = new ArrayList<>();
@@ -243,6 +244,12 @@ public class LedgerServiceImpl implements LedgerService, OrderLedger {
                     EntryType.CREDIT, payment.points()));
         }
         lockAccountsForUpdate(postings.stream().map(Posting::account).toArray(Account[]::new));
+        // Setelah akunnya terkunci, jadi permintaan kembar melihat jurnal yang baru saja selesai.
+        Optional<JournalTransaction> earlier =
+                journalTransactionRepository.findByIdempotencyKey(ORDER_PAYMENT_KEY_PREFIX + payment.orderId());
+        if (earlier.isPresent()) {
+            return earlier.get().getId();
+        }
         for (Posting posting : postings) {
             Account account = posting.account();
             ensureActive(account);
@@ -262,11 +269,19 @@ public class LedgerServiceImpl implements LedgerService, OrderLedger {
     }
 
     @Override
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional
     public Refunded refundOrder(Refund refund) {
         // Pembayaran dikunci lebih dulu, supaya tidak berbalapan dengan pemberian poinnya.
         JournalTransaction payment = journalTransactionRepository.findByIdForUpdate(refund.paymentId())
                 .orElseThrow(() -> new EntityNotFoundException("Transaksi tidak ditemukan: " + refund.paymentId()));
+        Optional<JournalTransaction> earlier =
+                journalTransactionRepository.findByIdempotencyKey(ORDER_REFUND_KEY_PREFIX + refund.refundId());
+        if (earlier.isPresent()) {
+            return new Refunded(earlier.get().getId(), journalTransactionRepository
+                    .findByIdempotencyKey(ORDER_REVOKE_KEY_PREFIX + refund.refundId())
+                    .map(revoked -> sumEntries(ledgerEntryRepository.findByJournalTransactionId(revoked.getId()),
+                            EntryType.DEBIT)).orElse(BigDecimal.ZERO));
+        }
         // Dibaca sebelum menulis: kueri di antara dua jurnal akan menyimpan saldo setengah jadi.
         UUID rewardId = findReward(payment.getId()).map(JournalTransaction::getId).orElse(null);
         BigDecimal points = rewardId == null ? BigDecimal.ZERO
@@ -300,10 +315,10 @@ public class LedgerServiceImpl implements LedgerService, OrderLedger {
         lockAccountsForUpdate(Stream.concat(postings.stream(), revoked.stream())
                 .map(Posting::account).toArray(Account[]::new));
 
-        JournalTransaction journal = post("ORDER-REFUND-" + refund.refundId(), ReferenceType.REFUND, payment.getId(),
+        JournalTransaction journal = post(ORDER_REFUND_KEY_PREFIX + refund.refundId(), ReferenceType.REFUND, payment.getId(),
                 "Pengembalian pesanan " + refund.orderNumber(), postings);
         if (!revoked.isEmpty()) {
-            post("ORDER-REVOKE-" + refund.refundId(), ReferenceType.REFUND, rewardId,
+            post(ORDER_REVOKE_KEY_PREFIX + refund.refundId(), ReferenceType.REFUND, rewardId,
                     "Penarikan poin karena pengembalian pesanan " + refund.orderNumber(), revoked);
         }
         return new Refunded(journal.getId(), points);

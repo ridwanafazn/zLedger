@@ -8,13 +8,14 @@ import java.util.UUID;
  * Satu pesanan. {@code history} hanya terisi di detail.
  *
  * @param pointsEarned poin yang dikreditkan beberapa detik setelah pembayaran
+ * @param processing   perubahan terakhirnya belum selesai, misalnya pembayaran yang menunggu jawaban ledger
  * @param nextStatus   langkah toko berikutnya, {@code null} bila tidak ada
  */
 public record OrderResponse(UUID id, String orderNumber, String ownerId, OrderStatus status, OrderStatus nextStatus,
                             Store store, String fulfillment, String deliveryAddress, long subtotal, long discount,
                             long total, long paidIdr, long paidPoints, long pointsEarned, UUID paymentTransactionId,
                             Instant expiresAt, Instant createdAt, List<Item> items, List<RefundResponse> refunds,
-                            List<Step> history) {
+                            List<Step> history, boolean processing) {
 
     public record Store(UUID id, String name, String city) {
     }

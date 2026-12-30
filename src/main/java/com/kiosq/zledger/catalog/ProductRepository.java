@@ -8,6 +8,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -81,6 +83,14 @@ class ProductRepository {
     /** Termasuk yang tidak aktif. */
     List<ProductResponse> findAll(Collection<String> skus) {
         return withComponents(select(skus, ""));
+    }
+
+    /** Menurut urutan SKU, mulai setelah {@code after}. */
+    List<ProductResponse> changedSince(Instant since, String after, int limit) {
+        return withComponents(jdbc.sql("SELECT " + COLUMNS + " FROM products WHERE sku > :after AND updated_at >= :since"
+                        + " ORDER BY sku LIMIT :limit")
+                .param("after", after).param("since", Timestamp.from(since)).param("limit", limit)
+                .query(ProductRepository::map).list());
     }
 
     /** Dikunci menurut urutan SKU, supaya dua perubahan paket tidak saling menunggu. */

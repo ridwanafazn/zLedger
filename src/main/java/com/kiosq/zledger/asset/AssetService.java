@@ -7,7 +7,7 @@ import com.kiosq.zledger.dto.LocationResponse;
 import com.kiosq.zledger.dto.PageResponse;
 import com.kiosq.zledger.infrastructure.IdempotencyRejectedException;
 import com.kiosq.zledger.infrastructure.ResourceConflictException;
-import com.kiosq.zledger.service.LocationService;
+import com.kiosq.zledger.service.LocationPort;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -33,7 +33,7 @@ import java.util.stream.Stream;
 class AssetService {
 
     private final AssetRepository repository;
-    private final LocationService locations;
+    private final LocationPort locations;
 
     @Transactional
     public List<AssetResponse> register(AssetRequest.Register request, String actor) {

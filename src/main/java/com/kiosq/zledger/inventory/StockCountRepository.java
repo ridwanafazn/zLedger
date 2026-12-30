@@ -1,5 +1,6 @@
 package com.kiosq.zledger.inventory;
 
+import com.kiosq.zledger.infrastructure.db.Dialect;
 import com.kiosq.zledger.inventory.StockCountResponse.Status;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -36,13 +37,13 @@ class StockCountRepository {
             """;
 
     private final JdbcClient jdbc;
+    private final Dialect dialect;
 
     /** @return kosong bila lokasi ini masih punya opname yang belum selesai */
     Optional<UUID> open(String number, UUID locationId, String actor) {
-        return jdbc.sql("""
-                INSERT INTO stock_counts (count_number, location_id, created_by) VALUES (?, ?, ?)
-                ON CONFLICT (location_id) WHERE status IN ('COUNTING', 'SUBMITTED') DO NOTHING RETURNING id
-                """).params(number, locationId, actor).query(UUID.class).optional();
+        UUID id = UUID.randomUUID();
+        return dialect.insertIfAbsent("stock_counts", "uk_stock_counts_open", "id, count_number, location_id, created_by",
+                id, number, locationId, actor) == 1 ? Optional.of(id) : Optional.empty();
     }
 
     Optional<Count> find(UUID id) {
@@ -57,7 +58,7 @@ class StockCountRepository {
 
     /** @param locationId {@code null} berarti semua lokasi */
     List<Count> search(UUID locationId, Status status, int page, int size) {
-        return filtered(SELECT, locationId, status, " ORDER BY c.created_at DESC, c.id LIMIT :size OFFSET :offset")
+        return filtered(SELECT, locationId, status, " ORDER BY c.created_at DESC, c.id OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY")
                 .param("size", size).param("offset", (long) page * size).query(StockCountRepository::count).list();
     }
 
@@ -66,7 +67,7 @@ class StockCountRepository {
     }
 
     private JdbcClient.StatementSpec filtered(String select, UUID locationId, Status status, String suffix) {
-        JdbcClient.StatementSpec spec = jdbc.sql(select + " WHERE TRUE"
+        JdbcClient.StatementSpec spec = jdbc.sql(select + " WHERE 1 = 1"
                 + (locationId == null ? "" : " AND c.location_id = :location")
                 + (status == null ? "" : " AND c.status = :status") + suffix);
         if (locationId != null) {
@@ -76,30 +77,31 @@ class StockCountRepository {
     }
 
     void saveLine(UUID countId, String sku, int system, int counted, String actor) {
-        jdbc.sql("""
-                INSERT INTO stock_count_items (count_id, sku, system_quantity, counted_quantity, counted_by)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (count_id, sku) DO UPDATE
-                   SET system_quantity = excluded.system_quantity, counted_quantity = excluded.counted_quantity,
-                       counted_by = excluded.counted_by, counted_at = now()
-                """).params(countId, sku, system, counted, actor).update();
+        if (dialect.insertIfAbsent("stock_count_items", "pk_stock_count_items",
+                "count_id, sku, system_quantity, counted_quantity, counted_by",
+                countId, sku, system, counted, actor) == 0) {
+            jdbc.sql("""
+                    UPDATE stock_count_items SET system_quantity = ?, counted_quantity = ?, counted_by = ?,
+                           counted_at = CURRENT_TIMESTAMP WHERE count_id = ? AND sku = ?
+                    """).params(system, counted, actor, countId, sku).update();
+        }
     }
 
     List<Item> items(UUID countId) {
         return jdbc.sql("""
-                SELECT sku, system_quantity AS system, counted_quantity AS counted, counted_by, counted_at
-                  FROM stock_count_items WHERE count_id = ? ORDER BY sku COLLATE "C"
-                """).param(countId).query((rs, n) -> new Item(rs.getString("sku"), rs.getInt("system"),
-                rs.getInt("counted"), rs.getString("counted_by"), instant(rs, "counted_at"))).list();
+                SELECT sku, system_quantity, counted_quantity, counted_by, counted_at
+                  FROM stock_count_items WHERE count_id = ? ORDER BY sku
+                """).param(countId).query((rs, n) -> new Item(rs.getString("sku"), rs.getInt("system_quantity"),
+                rs.getInt("counted_quantity"), rs.getString("counted_by"), instant(rs, "counted_at"))).list();
     }
 
     void submit(UUID id, String actor) {
-        jdbc.sql("UPDATE stock_counts SET status = 'SUBMITTED', submitted_by = ?, submitted_at = now() WHERE id = ?")
+        jdbc.sql("UPDATE stock_counts SET status = 'SUBMITTED', submitted_by = ?, submitted_at = CURRENT_TIMESTAMP WHERE id = ?")
                 .params(actor, id).update();
     }
 
     void decide(UUID id, Status status, String actor, String note) {
-        jdbc.sql("UPDATE stock_counts SET status = ?, decided_by = ?, decided_at = now(), note = ? WHERE id = ?")
+        jdbc.sql("UPDATE stock_counts SET status = ?, decided_by = ?, decided_at = CURRENT_TIMESTAMP, note = ? WHERE id = ?")
                 .params(status.name(), actor, note, id).update();
     }
 

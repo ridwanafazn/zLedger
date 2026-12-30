@@ -1,6 +1,6 @@
 package com.kiosq.zledger.order;
 
-import com.kiosq.zledger.inventory.StockPort;
+import com.kiosq.zledger.inventory.OrderStock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
  */
 @Repository
 @RequiredArgsConstructor
-class OrderRepository implements StockPort.OrderNumbers {
+class OrderRepository implements OrderStock.OrderNumbers {
 
     record Order(UUID id, String number, String ownerId, UUID locationId, String fulfillment, String address,
                  OrderStatus status, long subtotal, long discount, long total, long paidIdr, long paidPoints,
@@ -103,9 +103,25 @@ class OrderRepository implements StockPort.OrderNumbers {
 
     List<UUID> due(int limit) {
         return jdbc.sql("""
-                SELECT id FROM orders WHERE status = 'PENDING_PAYMENT' AND expires_at <= now()
+                SELECT id FROM orders o WHERE status = 'PENDING_PAYMENT' AND expires_at <= now()
+                   AND NOT EXISTS (SELECT 1 FROM order_sagas s WHERE s.order_id = o.id AND s.status = 'RUNNING')
                  ORDER BY expires_at LIMIT ?
                 """).param(limit).query(UUID.class).list();
+    }
+
+    void setDiscount(UUID id, long discount) {
+        jdbc.sql("UPDATE orders SET discount = ?, total = subtotal - ? WHERE id = ?").params(discount, discount, id).update();
+    }
+
+    void setItemDiscount(UUID itemId, long discount) {
+        jdbc.sql("UPDATE order_items SET line_discount = ? WHERE id = ?").params(discount, itemId).update();
+    }
+
+    /** Pesanan yang gagal dibuat. Pembelinya tidak pernah menerimanya, jadi kuncinya boleh dipakai lagi. */
+    void delete(UUID id) {
+        jdbc.sql("DELETE FROM order_status_history WHERE order_id = ?").param(id).update();
+        jdbc.sql("DELETE FROM order_items WHERE order_id = ?").param(id).update();
+        jdbc.sql("DELETE FROM orders WHERE id = ?").param(id).update();
     }
 
     void markPaid(UUID id, UUID paymentId, long idr, long points) {

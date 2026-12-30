@@ -1,5 +1,6 @@
 package com.kiosq.zledger.procurement;
 
+import com.kiosq.zledger.infrastructure.db.Dialect;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -36,18 +37,19 @@ class ReplenishmentRepository {
             + " source_dc_id, supplier_id FROM reorder_rules";
 
     private final JdbcClient jdbc;
+    private final Dialect dialect;
 
     void save(ReorderRequest.Rule rule, String actor) {
-        jdbc.sql("""
-                INSERT INTO reorder_rules (location_id, sku, min_quantity, target_quantity, source_dc_id, supplier_id,
-                                           updated_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (location_id, sku) DO UPDATE
-                   SET min_quantity = excluded.min_quantity, target_quantity = excluded.target_quantity,
-                       source_dc_id = excluded.source_dc_id, supplier_id = excluded.supplier_id,
-                       updated_by = excluded.updated_by, updated_at = now()
-                """).params(rule.locationId(), rule.sku(), rule.min(), rule.target(), rule.sourceDcId(),
-                rule.supplierId(), actor).update();
+        if (dialect.insertIfAbsent("reorder_rules", "pk_reorder_rules",
+                "location_id, sku, min_quantity, target_quantity, source_dc_id, supplier_id, updated_by",
+                rule.locationId(), rule.sku(), rule.min(), rule.target(), rule.sourceDcId(), rule.supplierId(),
+                actor) == 0) {
+            jdbc.sql("""
+                    UPDATE reorder_rules SET min_quantity = ?, target_quantity = ?, source_dc_id = ?, supplier_id = ?,
+                           updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE location_id = ? AND sku = ?
+                    """).params(rule.min(), rule.target(), rule.sourceDcId(), rule.supplierId(), actor,
+                    rule.locationId(), rule.sku()).update();
+        }
     }
 
     void delete(UUID locationId, String sku) {
@@ -74,7 +76,7 @@ class ReplenishmentRepository {
      * @param sku {@code null} berarti semua barang
      */
     Map<String, Integer> pending(UUID locationId, String sku) {
-        return jdbc.sql("""
+        JdbcClient.StatementSpec spec = jdbc.sql("""
                 SELECT sku, sum(quantity) AS quantity FROM (
                     SELECT i.sku, CASE t.status WHEN 'REQUESTED' THEN i.quantity ELSE i.sent_quantity END AS quantity
                       FROM stock_transfers t JOIN stock_transfer_items i ON i.transfer_id = t.id
@@ -87,24 +89,27 @@ class ReplenishmentRepository {
                     SELECT i.sku, i.quantity - i.received_quantity
                       FROM purchase_orders o JOIN purchase_order_items i ON i.po_id = o.id
                      WHERE o.dc_id = :location AND o.status IN ('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED')
-                ) p WHERE cast(:sku AS varchar) IS NULL OR sku = :sku GROUP BY sku
-                """).param("location", locationId).param("sku", sku).query(Pending.class).list().stream()
+                ) p
+                """ + (sku == null ? "" : " WHERE sku = :sku") + " GROUP BY sku").param("location", locationId);
+        return (sku == null ? spec : spec.param("sku", sku)).query(Pending.class).list().stream()
                 .collect(Collectors.toMap(Pending::sku, pending -> Math.toIntExact(pending.quantity())));
     }
 
     void suggest(UUID locationId, String sku, int quantity, int available, int incoming) {
-        jdbc.sql("""
-                INSERT INTO replenishment_suggestions (location_id, sku, quantity, available, incoming)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (location_id, sku) WHERE status = 'OPEN' DO UPDATE
-                   SET quantity = excluded.quantity, available = excluded.available, incoming = excluded.incoming,
-                       updated_at = now()
-                """).params(locationId, sku, quantity, available, incoming).update();
+        // Diulang bila usulannya diputuskan orang tepat di antara keduanya.
+        while (dialect.insertIfAbsent("replenishment_suggestions", "uk_replenishment_open",
+                "id, location_id, sku, quantity, available, incoming", UUID.randomUUID(), locationId, sku, quantity,
+                available, incoming) == 0 && jdbc.sql("""
+                UPDATE replenishment_suggestions SET quantity = ?, available = ?, incoming = ?,
+                       updated_at = CURRENT_TIMESTAMP WHERE location_id = ? AND sku = ? AND status = 'OPEN'
+                """).params(quantity, available, incoming, locationId, sku).update() == 0) {
+            Thread.onSpinWait();
+        }
     }
 
     void obsolete(UUID locationId, String sku) {
         jdbc.sql("""
-                UPDATE replenishment_suggestions SET status = 'OBSOLETE', updated_at = now()
+                UPDATE replenishment_suggestions SET status = 'OBSOLETE', updated_at = CURRENT_TIMESTAMP
                  WHERE location_id = ? AND sku = ? AND status = 'OPEN'
                 """).params(locationId, sku).update();
     }
@@ -125,7 +130,7 @@ class ReplenishmentRepository {
     boolean decide(UUID id, String status, String resultType, UUID resultId, String actor) {
         return jdbc.sql("""
                 UPDATE replenishment_suggestions
-                   SET status = ?, result_type = ?, result_id = ?, decided_by = ?, decided_at = now(), updated_at = now()
+                   SET status = ?, result_type = ?, result_id = ?, decided_by = ?, decided_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
                  WHERE id = ? AND status = 'OPEN'
                 """).params(status, resultType, resultId, actor, id).update() == 1;
     }
@@ -134,7 +139,7 @@ class ReplenishmentRepository {
     List<Suggestion> search(String status, UUID locationId, int page, int size) {
         return filtered("SELECT *", status, locationId,
                 " ORDER BY " + ("OPEN".equals(status) ? "available + incoming, " : "") + "created_at DESC, id"
-                        + " LIMIT :size OFFSET :offset")
+                        + " OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY")
                 .param("size", size).param("offset", (long) page * size)
                 .query(ReplenishmentRepository::suggestion).list();
     }

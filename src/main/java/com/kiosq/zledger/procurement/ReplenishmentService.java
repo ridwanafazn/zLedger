@@ -1,13 +1,13 @@
 package com.kiosq.zledger.procurement;
 
-import com.kiosq.zledger.catalog.CatalogPort;
+import com.kiosq.zledger.catalog.CatalogItems;
 import com.kiosq.zledger.dto.LocationResponse;
 import com.kiosq.zledger.dto.PageResponse;
 import com.kiosq.zledger.infrastructure.ResourceConflictException;
 import com.kiosq.zledger.inventory.StockPort;
 import com.kiosq.zledger.procurement.ReplenishmentRepository.Rule;
 import com.kiosq.zledger.procurement.ReplenishmentRepository.Suggestion;
-import com.kiosq.zledger.service.LocationService;
+import com.kiosq.zledger.service.LocationPort;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -40,8 +40,8 @@ class ReplenishmentService {
     private final SupplierService suppliers;
     private final SupplierRepository supplierRepository;
     private final StockPort stock;
-    private final CatalogPort catalog;
-    private final LocationService locations;
+    private final CatalogItems catalog;
+    private final LocationPort locations;
     private final TransactionTemplate transaction;
 
     @Transactional
@@ -123,7 +123,7 @@ class ReplenishmentService {
     @Transactional(readOnly = true)
     public List<ReorderRuleResponse> rules(UUID locationId) {
         List<Rule> rules = repository.rules(locationId);
-        Map<String, CatalogPort.Item> items = catalog.items(rules.stream().map(Rule::sku).toList());
+        Map<String, CatalogItems.Item> items = catalog.items(rules.stream().map(Rule::sku).toList());
         Map<UUID, String> sources = sources(rules);
         return rules.stream().map(rule -> new ReorderRuleResponse(rule.locationId(), rule.sku(),
                 items.containsKey(rule.sku()) ? items.get(rule.sku()).name() : rule.sku(), rule.min(), rule.target(),
@@ -177,7 +177,7 @@ class ReplenishmentService {
     }
 
     private List<SuggestionResponse> views(List<Suggestion> suggestions) {
-        Map<String, CatalogPort.Item> items = catalog.items(
+        Map<String, CatalogItems.Item> items = catalog.items(
                 suggestions.stream().map(Suggestion::sku).distinct().toList());
         Map<UUID, LocationResponse> places = locations.byId(
                 suggestions.stream().map(Suggestion::locationId).collect(Collectors.toSet()));

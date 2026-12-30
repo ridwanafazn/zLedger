@@ -7,7 +7,6 @@ import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -41,8 +40,9 @@ public class CouponService implements CouponPort {
                 .param("owner", ownerId).query(CouponService::map).list();
     }
 
+    /** Dibatasi 5 detik, supaya pasti selesai sebelum saga yang tidak menerima jawabannya mulai membatalkan. */
     @Override
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(timeout = 5)
     public BigDecimal claim(UUID redemptionId, String ownerId, UUID orderId, BigDecimal subtotal) {
         // Kunci dulu, baru baca: pembatalan penukaran yang selesai selagi menunggu hanya terlihat kueri berikutnya.
         jdbc.sql("SELECT id FROM voucher_redemptions WHERE id = ? AND owner_id = ? FOR UPDATE")
@@ -50,6 +50,9 @@ public class CouponService implements CouponPort {
         CouponResponse coupon = jdbc.sql(OWNED + " AND r.id = :id")
                 .param("owner", ownerId).param("id", redemptionId).query(CouponService::map).optional()
                 .orElseThrow(() -> new EntityNotFoundException("Voucher tidak ditemukan: " + redemptionId));
+        if (orderId.equals(coupon.usedOrderId())) {
+            return coupon.discountAmount();
+        }
         if (coupon.usedOrderId() != null) {
             throw new ResourceConflictException("Voucher " + coupon.name() + " sudah dipakai di pesanan lain");
         }
@@ -68,7 +71,7 @@ public class CouponService implements CouponPort {
     }
 
     @Override
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional
     public void release(UUID orderId) {
         jdbc.sql("UPDATE voucher_redemptions SET used_order_id = NULL WHERE used_order_id = ?")
                 .param(orderId).update();

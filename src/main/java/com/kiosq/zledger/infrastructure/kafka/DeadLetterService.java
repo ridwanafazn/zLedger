@@ -1,6 +1,7 @@
 package com.kiosq.zledger.infrastructure.kafka;
 
 import com.kiosq.zledger.domain.events.PointsAwardedEvent;
+import com.kiosq.zledger.domain.events.ProductChangedEvent;
 import com.kiosq.zledger.domain.events.StockMovedEvent;
 import com.kiosq.zledger.dto.DeadLetterResponse;
 import lombok.RequiredArgsConstructor;
@@ -41,7 +42,8 @@ import java.util.stream.Collectors;
 public class DeadLetterService {
 
     /** Topik yang punya consumer di aplikasi ini. */
-    static final List<String> TOPICS = List.of(PointsAwardedEvent.TOPIC, StockMovedEvent.TOPIC);
+    static final List<String> TOPICS = List.of(PointsAwardedEvent.TOPIC, StockMovedEvent.TOPIC,
+            ProductChangedEvent.TOPIC);
 
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
 

@@ -1,0 +1,5 @@
+# Service ledger: uang, voucher, lokasi, akun, dan waralaba (ADR-013). Isinya sama dengan mode satu aplikasi, karena
+# database dan consumer group-nya memang yang lama.
+spring:
+  application:
+    name: kiosq-ledger

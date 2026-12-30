@@ -3,15 +3,13 @@ package com.kiosq.zledger.order;
 import com.kiosq.zledger.dto.PageResponse;
 import com.kiosq.zledger.infrastructure.IdempotencyRejectedException;
 import com.kiosq.zledger.infrastructure.ResourceConflictException;
-import com.kiosq.zledger.inventory.StockPort;
-import com.kiosq.zledger.service.LocationService;
-import com.kiosq.zledger.service.OrderLedger;
+import com.kiosq.zledger.infrastructure.ServiceUnavailableException;
+import com.kiosq.zledger.service.LocationPort;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,11 +26,9 @@ import java.util.stream.Collectors;
 class RefundService {
 
     private final OrderRepository repository;
-    private final OrderService orders;
+    private final OrderSagas sagas;
     private final OrderViews views;
-    private final StockPort stock;
-    private final OrderLedger ledger;
-    private final LocationService locations;
+    private final LocationPort locations;
 
     @Transactional
     public RefundResponse request(UUID orderId, String ownerId, String key, RefundRequest request) {
@@ -100,79 +96,42 @@ class RefundService {
         return quantities;
     }
 
-    @Transactional
     public RefundResponse approve(UUID refundId, String actor, RefundDecision decision) {
-        OrderRepository.Order order = lockOrderOf(refundId);
-        OrderRepository.Refund refund = find(refundId);
-        if (RefundResponse.COMPLETED.equals(refund.status())) {
-            return view(refund);
+        UUID orderId = find(refundId).orderId();
+        String storeOwner = locations.get(repository.find(orderId).orElseThrow().locationId(), true).merchantId();
+        boolean done = sagas.execute(orderId, order -> {
+            OrderRepository.Refund refund = find(refundId);
+            if (RefundResponse.COMPLETED.equals(refund.status())) {
+                return null;
+            }
+            requireOpen(refund);
+            order.status().requireRefundable();
+            List<String> restock = repository.items(List.of(orderId)).get(orderId).stream()
+                    .map(OrderRepository.Item::sku).filter(decision::restocks).toList();
+            return sagas.begin(orderId, Saga.Kind.REFUND,
+                    new Saga.Refund(refundId, storeOwner, actor, note(decision), restock));
+        });
+        if (!done) {
+            throw new ServiceUnavailableException("Pengembaliannya sedang diproses. Muat ulang sebentar lagi", true, null);
         }
-        requireOpen(refund);
-        order.status().requireRefundable();
-
-        Map<UUID, OrderRepository.Item> items = repository.items(List.of(order.id())).get(order.id()).stream()
-                .collect(Collectors.toMap(OrderRepository.Item::id, Function.identity()));
-        List<OrderRepository.RefundItem> lines = repository.refundItems(List.of(refundId)).get(refundId);
-        returnStock(order, refundId, items, lines, actor, decision);
-        for (OrderRepository.RefundItem line : lines) {
-            repository.addRefunded(line.itemId(), line.quantity());
-        }
-
-        OrderLedger.Refunded posted = ledger.refundOrder(new OrderLedger.Refund(refundId, order.number(),
-                order.paymentId(), order.ownerId(), locations.get(order.locationId(), true).merchantId(),
-                BigDecimal.valueOf(refund.idr()), BigDecimal.valueOf(refund.points()),
-                BigDecimal.valueOf(refund.subsidy())));
-        repository.decide(refundId, RefundResponse.COMPLETED, actor, note(decision), posted.transactionId(),
-                posted.pointsRevoked().longValueExact());
-
-        boolean everything = repository.items(List.of(order.id())).get(order.id()).stream()
-                .allMatch(item -> item.refunded() == item.quantity());
-        if (everything) {
-            repository.setStatus(order.id(), OrderStatus.REFUNDED);
-            repository.addHistory(order.id(), order.status(), OrderStatus.REFUNDED, actor, null);
-        }
-        orders.publish(OrderEvent.REFUNDED, repository.find(order.id()).orElseThrow(), refundId);
         return view(find(refundId));
     }
 
-    private void returnStock(OrderRepository.Order order, UUID refundId, Map<UUID, OrderRepository.Item> items,
-                             List<OrderRepository.RefundItem> lines, String actor, RefundDecision decision) {
-        if (order.status() != OrderStatus.COMPLETED) {
-            stock.releasePortions(order.id(), portions(items, lines));
-            return;
-        }
-        List<OrderRepository.RefundItem> restocked = lines.stream()
-                .filter(line -> decision.restocks(items.get(line.itemId()).sku())).toList();
-        restocked.forEach(line -> repository.setRestock(refundId, line.itemId()));
-        stock.takeBack(order.id(), refundId.toString(), portions(items, restocked), actor);
-    }
-
-    private static List<StockPort.Portion> portions(Map<UUID, OrderRepository.Item> items,
-                                                    List<OrderRepository.RefundItem> lines) {
-        return lines.stream().map(line -> new StockPort.Portion(line.itemId(), line.quantity(),
-                items.get(line.itemId()).quantity())).toList();
-    }
-
-    @Transactional
     public RefundResponse reject(UUID refundId, String actor, RefundDecision decision) {
-        lockOrderOf(refundId);
-        OrderRepository.Refund refund = find(refundId);
-        if (RefundResponse.REJECTED.equals(refund.status())) {
-            return view(refund);
-        }
-        requireOpen(refund);
-        repository.decide(refundId, RefundResponse.REJECTED, actor, note(decision), null, 0);
+        sagas.execute(find(refundId).orderId(), order -> {
+            OrderRepository.Refund refund = find(refundId);
+            if (!RefundResponse.REJECTED.equals(refund.status())) {
+                requireOpen(refund);
+                repository.decide(refundId, RefundResponse.REJECTED, actor, note(decision), null, 0);
+            }
+            return null;
+        });
         return view(find(refundId));
     }
 
     @Transactional(readOnly = true)
     public PageResponse<RefundResponse> list(String status, int page, int size) {
         return views.refundPage(status, OrderService.page(page), OrderService.size(size));
-    }
-
-    /** Semua keputusan mengunci pesanannya lebih dulu, lalu membaca ulang pengajuannya. */
-    private OrderRepository.Order lockOrderOf(UUID refundId) {
-        return repository.lock(find(refundId).orderId()).orElseThrow();
     }
 
     private OrderRepository.Refund find(UUID refundId) {

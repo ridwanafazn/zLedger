@@ -15,15 +15,15 @@ The public server still runs an earlier version; the stock, order and supply cha
 [![Apache Kafka](https://img.shields.io/badge/Kafka-3.5-231F2D?logo=apache-kafka)](https://kafka.apache.org/)
 [![CI](https://img.shields.io/github/actions/workflow/status/ridwanafazn/zLedger/ci.yml?label=CI)](https://github.com/ridwanafazn/zLedger/actions/workflows/ci.yml)
 
-This is a portfolio project with made-up data. Planned work (splitting out services, search, tracing) is described
-in [docs/08_EXPANSION_DESIGN.md](docs/08_EXPANSION_DESIGN.md) and is not built yet.
+This is a portfolio project with made-up data.
 
 ## What it does
 
 - **Checkout with two tenders.** A customer pays with Rupiah, points, or both. Debits equal credits in every journal.
 - **Safe retries.** Sending the same `X-Idempotency-Key` again returns the first answer instead of charging twice.
-- **Orders that hold stock.** The server prices the basket and holds the goods for 15 minutes. Stock, order and ledger
-  change in one transaction, so 1,000 buyers after 100 items end in exactly 100 paid orders.
+- **Orders that hold stock.** The server prices the basket and holds the goods for 15 minutes. A saga keeps stock, order
+  and ledger in step without a shared transaction: a lost answer is retried until it is known, a refusal is undone. 1,000
+  buyers after 100 items end in exactly 100 paid orders.
 - **Supply chain.** Purchase orders, receiving by batch, transfers from center to store, stock counts with approval, and
   restock suggestions driven by stock events. The batch closest to expiry leaves first.
 - **Recalls.** Trace a batch to every place and order it reached, then pull it from all shelves in one step.
@@ -35,11 +35,26 @@ in [docs/08_EXPANSION_DESIGN.md](docs/08_EXPANSION_DESIGN.md) and is not built y
   refunded item by item, and the parts always add up to what was paid. Entries are never edited.
 - **Store settlement.** Sales minus refunds minus the royalty in the store's franchise agreement, per period, paid out through the ledger.
 - **Reconciliation** compares every account balance with its ledger entries.
+- **Search that forgives typos.** Elasticsearch, filled from Kafka and rebuilt without downtime. PostgreSQL answers when it is down.
 - **Payment proofs** stored on disk or in S3, with file type and checksum checks.
 
 ## Architecture
 
-A modular monolith. Package rules are enforced by ArchUnit tests.
+One codebase that runs as a single process or as three services. The public demo uses the single process, because its server is
+small. Package rules are enforced by ArchUnit tests.
+
+```mermaid
+flowchart LR
+    C[Clients] --> G[Spring Cloud Gateway]
+    G --> O[order + catalog] & I[inventory + purchasing] & L[ledger + accounts]
+    O -- saga over HTTP --> I & L
+    O --> P1[(PostgreSQL)]
+    I --> ORA[(Oracle)]
+    L --> P2[(PostgreSQL)]
+    O & I & L <-- outbox --> K[Kafka]
+    K -- catalog-events --> O
+    O --> ES[(Elasticsearch)]
+```
 
 ```
 com.kiosq.zledger
@@ -48,17 +63,20 @@ com.kiosq.zledger
 ├── repository      Spring Data JPA
 ├── domain          entities and enums
 ├── catalog, order, inventory, procurement, asset, franchise   modules that call each other through ports
+├── remote          turns ports into HTTP calls when a module runs elsewhere
 └── infrastructure  Kafka, outbox, security, idempotency, storage, errors
 ```
 
 | Layer | Technology |
 |---|---|
 | Language, framework | Java 21, Spring Boot 4.2, Hibernate 7 |
-| Database | PostgreSQL 16, migrations with Flyway |
+| Database | PostgreSQL 16; Oracle 23ai for inventory when split; migrations with Flyway |
+| Between services | Spring Cloud Gateway, Resilience4j |
+| Search | Elasticsearch 9 (optional) |
 | Cache, tokens, idempotency | Redis 7 |
 | Events | Apache Kafka 3.5 (KRaft) |
 | Tests | JUnit, Mockito, Testcontainers, ArchUnit, k6 |
-| Monitoring | Prometheus, Grafana |
+| Monitoring | Prometheus, Grafana, OpenTelemetry traces |
 
 Decisions and their trade-offs are in [docs/ADR](docs/ADR/).
 
@@ -84,6 +102,16 @@ The app starts without Kafka too. Checkout keeps working, and points arrive once
 
 To keep payment proofs in S3Mock instead of on disk, set `STORAGE_TYPE=s3`,
 `STORAGE_ENDPOINT=http://localhost:9091`, `STORAGE_ACCESS_KEY=foo` and `STORAGE_SECRET_KEY=bar`.
+
+### As separate services
+
+```bash
+docker compose -f deploy/compose.split.yaml up -d --build   # needs about 5.5 GB for Docker
+bash deploy/seed-local.sh http://localhost:8090
+```
+
+The gateway, with one Swagger UI for all services, is at http://localhost:8090/swagger-ui.html and traces are at
+http://localhost:16686.
 
 ## Roles
 
@@ -146,7 +174,7 @@ Everything is under `/api/v1`. Full request and response shapes are in Swagger a
 | Franchise | `GET /franchise/stores/{id}`, `/{id}/settlements`; `POST /franchise/agreements` | owner (own stores), admin; admin |
 | Settlement | `GET /settlements/preview`, `/settlements`, `/settlements/{id}`, `POST /settlements`, `/{id}/pay`, `/{id}/cancel` | admin |
 | Reconciliation | `POST /reconciliation/runs`, `GET /reconciliation/runs`, `/runs/{id}` | admin |
-| Operations | `GET /admin/metrics`, `/admin/outbox`, `/admin/outbox/summary`, `/admin/idempotency`, `/admin/dead-letters`, `POST /admin/dead-letters/replay`, `/admin/proofs/voucher-race` | admin |
+| Operations | `GET /admin/metrics`, `/admin/outbox`, `/admin/outbox/summary`, `/admin/idempotency`, `/admin/dead-letters`, `POST /admin/dead-letters/replay`, `/admin/search/rebuild`, `/admin/proofs/voucher-race` | admin |
 
 - Money-moving requests need an `X-Idempotency-Key`. The same key with a different body, or while the first request is
   still running, returns `409`.
@@ -178,7 +206,8 @@ See [deploy/README.md](deploy/README.md).
 | [docs/03_API_CONTRACTS.md](docs/03_API_CONTRACTS.md) | API contract |
 | [docs/05_LOAD_TEST_PROOFS.md](docs/05_LOAD_TEST_PROOFS.md) | Load test results |
 | [docs/07_PROGRESS_LOG.md](docs/07_PROGRESS_LOG.md) | Progress log |
-| [docs/08_EXPANSION_DESIGN.md](docs/08_EXPANSION_DESIGN.md) | What comes next |
+| [docs/08_EXPANSION_DESIGN.md](docs/08_EXPANSION_DESIGN.md) | Design of the current scope |
+| [docs/events](docs/events/) | Event contracts |
 | [docs/ADR](docs/ADR/) | Decisions |
 
 Made by Ridwan.

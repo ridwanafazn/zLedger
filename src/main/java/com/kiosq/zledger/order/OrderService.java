@@ -8,18 +8,18 @@ import com.kiosq.zledger.infrastructure.Documents;
 import com.kiosq.zledger.infrastructure.IdempotencyRejectedException;
 import com.kiosq.zledger.infrastructure.ResourceConflictException;
 import com.kiosq.zledger.infrastructure.Rupiah;
-import com.kiosq.zledger.infrastructure.outbox.OutboxService;
+import com.kiosq.zledger.infrastructure.ServiceUnavailableException;
 import com.kiosq.zledger.inventory.InsufficientStockException;
-import com.kiosq.zledger.inventory.StockPort;
+import com.kiosq.zledger.inventory.OrderStock;
 import com.kiosq.zledger.service.CouponPort;
-import com.kiosq.zledger.service.LocationService;
-import com.kiosq.zledger.service.OrderLedger;
+import com.kiosq.zledger.service.LocationPort;
 import io.micrometer.core.annotation.Timed;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -38,7 +38,7 @@ import java.util.UUID;
 /**
  * Pesanan dua langkah: memesan menahan stok, membayar mendebit dompet (ADR-008).
  * <p>
- * Urutan kunci semua transaksi di sini: pesanan, voucher, stok, jurnal, akun.
+ * Pesanan, stok, dan uang punya transaksi masing-masing; {@link OrderSagas} yang menyatukan hasilnya (ADR-014).
  */
 @Service
 @RequiredArgsConstructor
@@ -47,91 +47,157 @@ class OrderService {
     /** Mencegah satu akun menahan stok banyak toko tanpa membayar. */
     static final int MAX_PENDING = 5;
     static final String SYSTEM = "sistem";
+    private static final int CREATE_WAIT_ROUNDS = 50;
 
     /** Yang terlihat toko: pesanan yang belum dibayar bukan urusannya. */
     private static final Set<OrderStatus> IN_STORE = Set.of(OrderStatus.PAID, OrderStatus.PREPARING,
             OrderStatus.READY, OrderStatus.OUT_FOR_DELIVERY, OrderStatus.COMPLETED, OrderStatus.REFUNDED);
     private static final Set<OrderStatus> FINISHED = Set.of(OrderStatus.COMPLETED, OrderStatus.REFUNDED);
 
-
     private final OrderRepository repository;
     private final OrderViews views;
     private final CatalogPort catalog;
-    private final StockPort stock;
+    private final OrderStock stock;
     private final CouponPort coupons;
-    private final OrderLedger ledger;
-    private final LocationService locations;
-    private final OutboxService outbox;
+    private final LocationPort locations;
+    private final OrderSagas sagas;
+    private final TransactionTemplate transaction;
     @Value("${app.order.payment-window:15m}")
     private Duration paymentWindow;
 
-    @Transactional
     @Timed(value = "order.create", description = "Latency membuat pesanan")
     public OrderResponse create(String ownerId, String key, OrderRequest request) {
         String hash = Documents.fingerprint(request);
-        repository.lockOwner(ownerId);
-        Optional<OrderRepository.Order> earlier = repository.findByKey(ownerId, key);
+        Optional<OrderResponse> earlier = replay(ownerId, key, hash);
         if (earlier.isPresent()) {
-            if (!earlier.get().requestHash().equals(hash)) {
-                throw new IdempotencyRejectedException("Kunci idempotency ini sudah dipakai untuk pesanan lain");
-            }
-            return views.one(earlier.get());
-        }
-        if (repository.countPending(ownerId) >= MAX_PENDING) {
-            throw new ResourceConflictException("Masih ada " + MAX_PENDING
-                    + " pesanan yang belum dibayar. Bayar atau batalkan dulu");
+            return earlier.get();
         }
         LocationResponse store = locations.get(request.locationId(), false);
         if (!"STORE".equals(store.type())) {
             throw new IllegalArgumentException(store.name() + " bukan toko");
         }
-
-        UUID id = UUID.randomUUID();
         Map<String, ProductResponse> products = products(request.items());
         List<Long> amounts = request.items().stream()
                 .map(item -> price(products.get(item.sku())) * item.quantity()).toList();
         long subtotal = amounts.stream().mapToLong(Long::longValue).sum();
-        long discount = request.voucherRedemptionId() == null ? 0
-                : coupons.claim(request.voucherRedemptionId(), ownerId, id, BigDecimal.valueOf(subtotal))
-                        .longValueExact();
-        long total = subtotal - discount;
-        if (request.expectedTotal() != total) {
-            throw new PriceChangedException(total);
+        if (request.voucherRedemptionId() == null) {
+            requireExpected(request, subtotal);
         }
 
+        UUID id = UUID.randomUUID();
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         OrderRepository.Order order = new OrderRepository.Order(id, Documents.number("KSQ"), ownerId, request.locationId(),
-                request.fulfillment(), address(request), OrderStatus.PENDING_PAYMENT, subtotal, discount, total, 0, 0,
+                request.fulfillment(), address(request), OrderStatus.PENDING_PAYMENT, subtotal, 0, subtotal, 0, 0,
                 null, hash, now.plus(paymentWindow), now);
-        repository.insert(order, key);
-        repository.addHistory(id, null, OrderStatus.PENDING_PAYMENT, ownerId, null);
-
-        long[] discounts = OrderMath.splitDiscount(amounts, discount);
-        List<StockPort.Need> needs = new ArrayList<>();
+        List<OrderRepository.Item> items = new ArrayList<>();
+        List<OrderStock.Need> needs = new ArrayList<>();
         Map<String, String> names = new HashMap<>();
-        for (int i = 0; i < request.items().size(); i++) {
-            OrderRequest.Item line = request.items().get(i);
+        for (OrderRequest.Item line : request.items()) {
             ProductResponse product = products.get(line.sku());
             OrderRepository.Item item = new OrderRepository.Item(UUID.randomUUID(), id, product.sku(), product.name(),
-                    price(product), line.quantity(), discounts[i], 0);
-            repository.insertItem(item, i + 1);
+                    price(product), line.quantity(), 0, 0);
+            items.add(item);
             if (product.components().isEmpty()) {
-                needs.add(new StockPort.Need(item.id(), product.sku(), line.quantity()));
+                needs.add(new OrderStock.Need(item.id(), product.sku(), line.quantity()));
                 names.put(product.sku(), product.name());
             } else {
                 for (ProductResponse.Component part : product.components()) {
-                    needs.add(new StockPort.Need(item.id(), part.sku(), part.quantity() * line.quantity()));
+                    needs.add(new OrderStock.Need(item.id(), part.sku(), part.quantity() * line.quantity()));
                     names.put(part.sku(), part.name());
                 }
             }
         }
-        // Terakhir, supaya barang yang laris tidak terkunci lebih lama dari perlunya.
-        try {
-            stock.reserve(id, request.locationId(), needs);
-        } catch (InsufficientStockException ex) {
-            throw new InsufficientStockException(names.get(ex.getSku()), ex.getAvailable());
+        Optional<InsufficientStockException> shortage = shortage(request.locationId(), needs, names);
+        if (shortage.isPresent()) {
+            // Kembaran permintaan ini bisa baru saja mengambil barang terakhir.
+            return replay(ownerId, key, hash).orElseThrow(shortage::get);
         }
-        return views.one(order);
+
+        Saga saga = transaction.execute(status -> {
+            repository.lockOwner(ownerId);
+            if (repository.findByKey(ownerId, key).isPresent()) {
+                return null;
+            }
+            if (repository.countPending(ownerId) >= MAX_PENDING) {
+                throw new ResourceConflictException("Masih ada " + MAX_PENDING
+                        + " pesanan yang belum dibayar. Bayar atau batalkan dulu");
+            }
+            repository.insert(order, key);
+            repository.addHistory(id, null, OrderStatus.PENDING_PAYMENT, ownerId, null);
+            for (int i = 0; i < items.size(); i++) {
+                repository.insertItem(items.get(i), i + 1);
+            }
+            return sagas.begin(id, Saga.Kind.CREATE, new Saga.Create(request.voucherRedemptionId() != null));
+        });
+        if (saga == null) {
+            return create(ownerId, key, request);
+        }
+        boolean done = sagas.create(saga, () -> {
+            long discount = request.voucherRedemptionId() == null ? 0 : coupons.claim(request.voucherRedemptionId(),
+                    ownerId, id, BigDecimal.valueOf(subtotal)).longValueExact();
+            requireExpected(request, subtotal - discount);
+            return discount;
+        }, () -> {
+            // Terakhir, supaya barang yang laris tidak tertahan lebih lama dari perlunya.
+            try {
+                stock.reserve(id, request.locationId(), needs);
+            } catch (InsufficientStockException ex) {
+                throw named(ex, names);
+            }
+        }, discount -> () -> {
+            if (discount > 0) {
+                long[] parts = OrderMath.splitDiscount(amounts, discount);
+                repository.setDiscount(id, discount);
+                for (int i = 0; i < parts.length; i++) {
+                    repository.setItemDiscount(items.get(i).id(), parts[i]);
+                }
+            }
+        });
+        if (!done) {
+            throw new ServiceUnavailableException("Pesanan belum bisa dibuat. Coba lagi sebentar lagi", true, null);
+        }
+        return views.one(repository.find(id).orElseThrow());
+    }
+
+    /** Pesanan yang sudah dibuat dengan kunci ini. Yang sedang dibuat permintaan lain ditunggu. */
+    private Optional<OrderResponse> replay(String ownerId, String key, String hash) {
+        for (int round = 0; round < CREATE_WAIT_ROUNDS; round++) {
+            Optional<OrderRepository.Order> earlier = repository.findByKey(ownerId, key);
+            if (earlier.isEmpty()) {
+                return Optional.empty();
+            }
+            if (!earlier.get().requestHash().equals(hash)) {
+                throw new IdempotencyRejectedException("Kunci idempotency ini sudah dipakai untuk pesanan lain");
+            }
+            UUID id = earlier.get().id();
+            if (sagas.running(List.of(id)).get(id) != Saga.Kind.CREATE) {
+                // Dibaca ulang: potongan vouchernya baru tersimpan saat pesanannya jadi.
+                return repository.find(id).map(views::one);
+            }
+            OrderSagas.pause();
+        }
+        throw new OrderSagas.BusyException();
+    }
+
+    private static void requireExpected(OrderRequest request, long total) {
+        if (request.expectedTotal() != total) {
+            throw new PriceChangedException(total);
+        }
+    }
+
+    /** Pembaca saja: rebutan barang yang habis dijawab tanpa menulis apa pun. Penentunya tetap {@code reserve}. */
+    private Optional<InsufficientStockException> shortage(UUID locationId, List<OrderStock.Need> needs,
+                                                          Map<String, String> names) {
+        Map<String, Integer> available = stock.available(locationId, names.keySet());
+        Map<String, Integer> wanted = new HashMap<>();
+        needs.forEach(need -> wanted.merge(need.sku(), need.quantity(), Math::addExact));
+        return wanted.entrySet().stream().filter(need -> need.getValue() > available.getOrDefault(need.getKey(), 0))
+                .findFirst().map(need -> new InsufficientStockException(names.get(need.getKey()),
+                        available.getOrDefault(need.getKey(), 0)));
+    }
+
+    private static InsufficientStockException named(InsufficientStockException ex, Map<String, String> names) {
+        return new InsufficientStockException(names.getOrDefault(ex.getSku(), ex.getSku()), ex.getAvailable());
     }
 
     private Map<String, ProductResponse> products(List<OrderRequest.Item> items) {
@@ -150,13 +216,23 @@ class OrderService {
         return products;
     }
 
-    @Transactional
+    /** Bila hasilnya belum pasti, jawabannya {@code processing} dan pembayarannya diteruskan di latar belakang. */
     @Timed(value = "order.pay", description = "Latency membayar pesanan")
     public OrderResponse pay(UUID id, String ownerId, PayRequest request) {
-        OrderRepository.Order order = lockOwned(id, ownerId);
+        OrderRepository.Order found = owned(repository.find(id), id, ownerId);
+        String storeOwner = locations.get(found.locationId(), true).merchantId();
+        try {
+            sagas.execute(id, order -> startPaying(order, request, storeOwner));
+        } catch (OrderSagas.BusyException ex) {
+            // Permintaan kembar yang masih berjalan menentukan hasilnya.
+        }
+        return views.one(repository.find(id).orElseThrow());
+    }
+
+    private Saga startPaying(OrderRepository.Order order, PayRequest request, String storeOwner) {
         if (order.paymentId() != null) {
             if (order.paidIdr() == request.idr() && order.paidPoints() == request.points()) {
-                return views.one(order);
+                return null;
             }
             throw new ResourceConflictException("Pesanan ini sudah dibayar");
         }
@@ -171,73 +247,59 @@ class OrderService {
             throw new IllegalArgumentException("Jumlah pembayaran harus sama dengan total pesanan, "
                     + Rupiah.format(order.total()));
         }
-        stock.commit(id);
-        LocationResponse store = locations.get(order.locationId(), true);
-        UUID paymentId = ledger.payOrder(new OrderLedger.Payment(id, order.number(), ownerId, store.merchantId(),
-                BigDecimal.valueOf(request.idr()), BigDecimal.valueOf(request.points()),
-                BigDecimal.valueOf(order.discount())));
-        repository.markPaid(id, paymentId, request.idr(), request.points());
-        repository.addHistory(id, order.status(), OrderStatus.PAID, ownerId, null);
-        OrderRepository.Order paid = repository.find(id).orElseThrow();
-        publish(OrderEvent.PAID, paid, null);
-        return views.one(paid);
+        return sagas.begin(order.id(), Saga.Kind.PAY,
+                new Saga.Pay(order.ownerId(), storeOwner, request.idr(), request.points()));
     }
 
-    @Transactional
     public OrderResponse cancel(UUID id, String ownerId) {
-        OrderRepository.Order order = lockOwned(id, ownerId);
-        if (order.status() == OrderStatus.CANCELLED) {
-            return views.one(order);
-        }
-        if (order.status() != OrderStatus.PENDING_PAYMENT) {
-            throw new ResourceConflictException(order.status() == OrderStatus.EXPIRED
-                    ? "Pesanan ini sudah lewat batas waktu bayar"
-                    : "Pesanan ini sudah dibayar. Ajukan pengembalian");
-        }
-        close(order, OrderStatus.CANCELLED, ownerId);
+        owned(repository.find(id), id, ownerId);
+        sagas.execute(id, order -> {
+            if (order.status() == OrderStatus.CANCELLED) {
+                return null;
+            }
+            if (order.status() != OrderStatus.PENDING_PAYMENT) {
+                throw new ResourceConflictException(order.status() == OrderStatus.EXPIRED
+                        ? "Pesanan ini sudah lewat batas waktu bayar"
+                        : "Pesanan ini sudah dibayar. Ajukan pengembalian");
+            }
+            return close(order, OrderStatus.CANCELLED, ownerId);
+        });
         return views.one(repository.find(id).orElseThrow());
     }
 
     /** @return true bila pesanan ini baru saja dikedaluwarsakan */
-    @Transactional
     public boolean expire(UUID id) {
-        Optional<OrderRepository.Order> due = repository.lockIfDue(id);
-        due.ifPresent(order -> close(order, OrderStatus.EXPIRED, SYSTEM));
-        return due.isPresent();
+        Saga saga = transaction.execute(status -> repository.lockIfDue(id)
+                .filter(order -> sagas.running(List.of(id)).isEmpty())
+                .map(order -> close(order, OrderStatus.EXPIRED, SYSTEM)).orElse(null));
+        if (saga != null) {
+            sagas.run(saga);
+        }
+        return saga != null;
     }
 
-    private void close(OrderRepository.Order order, OrderStatus status, String actor) {
-        coupons.release(order.id());
-        stock.release(order.id());
+    /** Batalnya langsung berlaku; stok dan vouchernya pasti menyusul walau service-nya sedang mati. */
+    private Saga close(OrderRepository.Order order, OrderStatus status, String actor) {
         repository.setStatus(order.id(), status);
         repository.addHistory(order.id(), order.status(), status, actor, null);
+        return sagas.begin(order.id(), Saga.Kind.RELEASE, new Saga.Release(order.discount() > 0));
     }
 
-    @Transactional
     public OrderResponse advance(UUID id, OrderStatus status, String actor) {
-        OrderRepository.Order order = repository.lock(id).orElseThrow(() -> notFound(id));
-        if (order.status() == status) {
-            return views.one(order);
-        }
-        if (status != order.status().nextInStore(order.fulfillment())) {
-            throw new ResourceConflictException("Status pesanan sudah berubah. Muat ulang lalu coba lagi");
-        }
-        if (status.handsOver(order.fulfillment())) {
-            stock.fulfil(id, actor);
-        }
-        repository.setStatus(id, status);
-        repository.addHistory(id, order.status(), status, actor, null);
-        OrderRepository.Order moved = repository.find(id).orElseThrow();
-        if (status == OrderStatus.COMPLETED) {
-            publish(OrderEvent.COMPLETED, moved, null);
-        }
-        return views.one(moved);
-    }
-
-    void publish(String type, OrderRepository.Order order, UUID refundId) {
-        outbox.enqueue(OrderEvent.TOPIC, "ORDER", order.id().toString(), type, new OrderEvent(order.id(),
-                order.number(), order.ownerId(), order.locationId(), order.status(), order.total(), refundId,
-                Instant.now()));
+        sagas.execute(id, order -> {
+            if (order.status() == status) {
+                return null;
+            }
+            if (status != order.status().nextInStore(order.fulfillment())) {
+                throw new ResourceConflictException("Status pesanan sudah berubah. Muat ulang lalu coba lagi");
+            }
+            if (status.handsOver(order.fulfillment())) {
+                return sagas.begin(id, Saga.Kind.FULFIL, new Saga.Fulfil(status, actor));
+            }
+            sagas.moved(id, order.status(), status, actor);
+            return null;
+        });
+        return views.one(repository.find(id).orElseThrow());
     }
 
     /** @param ownerId {@code null} untuk admin */
@@ -268,10 +330,6 @@ class OrderService {
     public UUID storeOf(UUID id) {
         return repository.find(id).filter(order -> IN_STORE.contains(order.status()))
                 .orElseThrow(() -> notFound(id)).locationId();
-    }
-
-    private OrderRepository.Order lockOwned(UUID id, String ownerId) {
-        return owned(repository.lock(id), id, ownerId);
     }
 
     /** Pesanan orang lain dijawab sama dengan pesanan yang tidak ada. */

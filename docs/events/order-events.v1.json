@@ -1,0 +1,10 @@
+{
+  "orderId": "0b9f2c1e-5c1b-4d55-9a53-0f4b8f1c2d3e",
+  "orderNumber": "KSQ-2612-000123",
+  "ownerId": "customer",
+  "locationId": "7f8b0c52-3f0e-4c7a-8b7c-2f6b1d9e4a10",
+  "status": "PAID",
+  "total": 144000,
+  "refundId": null,
+  "occurredAt": "2026-12-30T05:14:09.120Z"
+}

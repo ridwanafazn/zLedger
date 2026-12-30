@@ -1,9 +1,11 @@
 package com.kiosq.zledger.architecture;
 
+import com.kiosq.zledger.catalog.CatalogItems;
 import com.kiosq.zledger.catalog.CatalogPort;
 import com.kiosq.zledger.catalog.ProductQuery;
 import com.kiosq.zledger.catalog.ProductResponse;
 import com.kiosq.zledger.inventory.InsufficientStockException;
+import com.kiosq.zledger.inventory.OrderStock;
 import com.kiosq.zledger.inventory.StockPort;
 import com.kiosq.zledger.order.OrderExpiredException;
 import com.kiosq.zledger.order.PriceChangedException;
@@ -50,7 +52,7 @@ class ArchitectureTest {
     static final ArchRule stock_is_reached_through_its_port =
             noClasses().that().resideOutsideOfPackage("..inventory..")
                     .should().dependOnClassesThat(resideInAPackage("..inventory..")
-                            .and(not(belongToAnyOf(StockPort.class, InsufficientStockException.class))));
+                            .and(not(belongToAnyOf(StockPort.class, OrderStock.class, InsufficientStockException.class))));
 
     @ArchTest
     static final ArchRule catalog_does_not_know_other_modules =
@@ -61,7 +63,7 @@ class ArchitectureTest {
     static final ArchRule catalog_is_reached_through_its_port =
             noClasses().that().resideOutsideOfPackage("..catalog..")
                     .should().dependOnClassesThat(resideInAPackage("..catalog..").and(not(belongToAnyOf(
-                            CatalogPort.class, ProductQuery.class, ProductResponse.class))));
+                            CatalogPort.class, CatalogItems.class, ProductQuery.class, ProductResponse.class))));
 
     /** Pembelian, tabung, dan waralaba memakai modul lain lewat port; tidak ada yang memakai mereka. */
     @ArchTest

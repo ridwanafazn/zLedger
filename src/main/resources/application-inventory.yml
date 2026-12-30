@@ -1,0 +1,28 @@
+# Service inventory: stok, pembelian, pengiriman, dan tabung (ADR-013), di Oracle atau PostgreSQL (ADR-015).
+spring:
+  application:
+    name: kiosq-inventory
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
+      - org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration
+  datasource:
+    url: ${DB_URL:jdbc:oracle:thin:@//localhost:1521/FREEPDB1}
+    hikari:
+      data-source-properties:
+        # Kolom waktu dibaca sebagai java.sql.Timestamp, bukan class milik Oracle.
+        "[oracle.jdbc.J2EE13Compliant]": "true"
+        "[oracle.jdbc.timezoneAsRegion]": "false"
+  flyway:
+    locations: classpath:db/inventory/${app.database}
+    baseline-on-migrate: false
+  kafka:
+    consumer:
+      group-id: kiosq-inventory
+
+app:
+  # oracle atau postgresql; harus cocok dengan DB_URL.
+  database: ${APP_DATABASE:oracle}
+  services:
+    ledger: ${LEDGER_URL:http://localhost:8080}
+    order: ${ORDER_URL:http://localhost:8082}

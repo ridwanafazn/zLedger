@@ -20,4 +20,5 @@
 
 ## Konsekuensi
 - Tanpa foreign key antar modul, rujukan yang salah tidak ditolak database. Service memeriksanya saat menulis, dan rekonsiliasi memeriksanya berkala.
+- Pemisahannya sendiri dijelaskan di [ADR-013](013-service-split.md) sampai [ADR-015](015-oracle-inventory.md).
 - MongoDB, Kubernetes, dan Eureka tidak dipakai: belum ada masalah yang diselesaikannya.

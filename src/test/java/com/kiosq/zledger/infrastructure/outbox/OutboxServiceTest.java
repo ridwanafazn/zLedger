@@ -1,22 +1,19 @@
 package com.kiosq.zledger.infrastructure.outbox;
 
-import com.kiosq.zledger.domain.entities.OutboxEvent;
 import com.kiosq.zledger.domain.enums.Currency;
-import com.kiosq.zledger.domain.enums.OutboxStatus;
 import com.kiosq.zledger.domain.events.PointsAwardedEvent;
-import com.kiosq.zledger.repository.OutboxEventRepository;
+import com.kiosq.zledger.infrastructure.tracing.TraceParent;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -27,15 +24,15 @@ import static org.mockito.Mockito.when;
 class OutboxServiceTest {
 
     @Mock
-    private OutboxEventRepository outboxEventRepository;
+    private OutboxStore store;
+    @Mock
+    private TraceParent traceParent;
 
     @Test
-    @DisplayName("enqueue harus menyimpan payload JSON dengan status PENDING")
+    @DisplayName("enqueue menyimpan payload JSON bersama versi dan jejak permintaannya")
     void enqueue_shouldPersistPendingEvent() {
-        OutboxService service = new OutboxService(outboxEventRepository, new ObjectMapper());
-        when(outboxEventRepository.save(any(OutboxEvent.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
+        OutboxService service = new OutboxService(store, new ObjectMapper(), traceParent);
+        when(traceParent.current()).thenReturn("jejak");
         PointsAwardedEvent payload = PointsAwardedEvent.builder()
                 .transactionId("tx-9")
                 .ownerId("cust-001")
@@ -45,14 +42,7 @@ class OutboxServiceTest {
 
         service.enqueue("topik-uji", "JOURNAL_TRANSACTION", "tx-9", "POINTS_AWARDED", payload);
 
-        ArgumentCaptor<OutboxEvent> captor = ArgumentCaptor.forClass(OutboxEvent.class);
-        verify(outboxEventRepository).save(captor.capture());
-        OutboxEvent saved = captor.getValue();
-
-        assertThat(saved.getStatus()).isEqualTo(OutboxStatus.PENDING);
-        assertThat(saved.getTopic()).isEqualTo("topik-uji");
-        assertThat(saved.getEventKey()).isEqualTo("tx-9");
-        assertThat(saved.getAggregateId()).isEqualTo("tx-9");
-        assertThat(saved.getPayload()).contains("\"transactionId\":\"tx-9\"");
+        verify(store).insert(eq("topik-uji"), eq("JOURNAL_TRANSACTION"), eq("tx-9"), eq("POINTS_AWARDED"), eq(1),
+                contains("\"transactionId\":\"tx-9\""), eq("jejak"));
     }
 }

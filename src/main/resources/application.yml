@@ -22,7 +22,6 @@ spring:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:finledger}
     username: ${DB_USERNAME:finledger}
     password: ${DB_PASSWORD:finledger_dev_secret}
-    driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: 20
       minimum-idle: 5
@@ -66,6 +65,12 @@ spring:
       lettuce:
         shutdown-timeout: 200ms
 
+  # --- Pencarian (opsional, app.search.enabled) ---
+  elasticsearch:
+    uris: ${SEARCH_URL:http://localhost:9200}
+    connection-timeout: 1s
+    socket-timeout: 5s
+
   # --- Kafka ---
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
@@ -90,6 +95,7 @@ springdoc:
     operationsSorter: alpha
     tagsSorter: alpha
   packages-to-scan: com.kiosq.zledger
+  paths-to-exclude: /internal/**
   default-consumes-media-type: application/json
   default-produces-media-type: application/json
 
@@ -104,6 +110,9 @@ app:
   catalog:
     # Harus sama dengan images.remotePatterns di next.config.ts Kiosq.
     image-sources: "https://images.openfoodfacts.org/images/products/,https://images.openbeautyfacts.org/images/products/,https://upload.wikimedia.org/wikipedia/commons/"
+  search:
+    # Tanpa Elasticsearch, pencarian memakai PostgreSQL: tetap berjalan, tetapi tidak toleran salah ketik.
+    enabled: ${SEARCH_ENABLED:false}
   order:
     # Stok ditahan selama ini sejak pesanan dibuat.
     payment-window: ${ORDER_PAYMENT_WINDOW:15m}
@@ -202,6 +211,20 @@ management:
     metrics:
       export:
         enabled: true
+  # Metrik diambil Prometheus, tidak dikirim lewat OTLP.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  # Id jejak selalu ada di log dan diteruskan antar service. Jejaknya baru dikirim bila alamat kolektornya diisi lewat
+  # MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT dan bagiannya di atas 0.
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0}
+  health:
+    # Pencarian punya cadangan di PostgreSQL, jadi Elasticsearch yang mati tidak membuat aplikasi tidak sehat.
+    elasticsearch:
+      enabled: false
 
 # --- Logging ---
 logging:
@@ -211,4 +234,4 @@ logging:
     org.springframework.kafka: WARN
     org.hibernate.SQL: WARN
   pattern:
-    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{correlationId:-no-request-id}] %logger{36} - %msg%n"
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{correlationId:-no-request-id}] [%X{traceId:--}] %logger{36} - %msg%n"

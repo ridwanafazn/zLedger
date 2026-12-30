@@ -1,10 +1,14 @@
 package com.kiosq.zledger.service;
 
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.service.annotation.PostExchange;
+
 import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
- * Pintu modul pesanan ke ledger. Dipanggil di dalam transaksi pesanan, setelah pesanan dan stoknya terkunci.
+ * Pintu modul pesanan ke ledger. Kunci jurnalnya nomor pesanan atau pengembalian, jadi permintaan yang
+ * dikirim ulang dijawab dengan jurnal yang sama (ADR-014).
  */
 public interface OrderLedger {
 
@@ -22,7 +26,9 @@ public interface OrderLedger {
     }
 
     /** @return id jurnal pembayaran */
-    UUID payOrder(Payment payment);
+    @PostExchange("/internal/ledger/payments")
+    UUID payOrder(@RequestBody Payment payment);
 
-    Refunded refundOrder(Refund refund);
+    @PostExchange("/internal/ledger/refunds")
+    Refunded refundOrder(@RequestBody Refund refund);
 }

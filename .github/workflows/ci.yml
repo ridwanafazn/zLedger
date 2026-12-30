@@ -45,6 +45,9 @@ jobs:
           CUSTOMER_PASSWORD: customer123
         run: mvn clean verify -B
 
+      - name: Build and test the gateway
+        run: mvn -f gateway/pom.xml verify -B
+
       - name: Upload unit test results
         if: always()
         uses: actions/upload-artifact@v4

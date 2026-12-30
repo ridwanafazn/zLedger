@@ -1,11 +1,11 @@
 package com.kiosq.zledger.inventory;
 
-import com.kiosq.zledger.catalog.CatalogPort;
+import com.kiosq.zledger.catalog.CatalogItems;
 import com.kiosq.zledger.dto.LocationResponse;
 import com.kiosq.zledger.dto.PageResponse;
 import com.kiosq.zledger.infrastructure.Documents;
 import com.kiosq.zledger.infrastructure.ResourceConflictException;
-import com.kiosq.zledger.service.LocationService;
+import com.kiosq.zledger.service.LocationPort;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,10 +36,10 @@ class LotService {
 
     private final LotRepository repository;
     private final StockService stock;
-    private final CatalogPort catalog;
-    private final LocationService locations;
+    private final CatalogItems catalog;
+    private final LocationPort locations;
     private final StockPort.Transit transit;
-    private final StockPort.OrderNumbers orders;
+    private final OrderStock.OrderNumbers orders;
     private final TransactionTemplate transaction;
 
     /**
@@ -109,7 +109,7 @@ class LotService {
         String like = "%" + term.toLowerCase().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
         List<StockPort.Lot> found = repository.search(like, term.isEmpty() ? Set.of() : catalog.matching(term),
                 Documents.today(), SEARCH_LIMIT);
-        Map<String, CatalogPort.Item> items = catalog.items(found.stream().map(StockPort.Lot::sku).distinct().toList());
+        Map<String, CatalogItems.Item> items = catalog.items(found.stream().map(StockPort.Lot::sku).distinct().toList());
         return found.stream().map(lot -> new LotResponse(lot.id(), lot.code(), lot.expiresOn(), lot.sku(),
                 items.containsKey(lot.sku()) ? items.get(lot.sku()).name() : lot.sku(), lot.blocked())).toList();
     }
@@ -163,14 +163,14 @@ class LotService {
     }
 
     private String name(String sku) {
-        CatalogPort.Item item = catalog.items(List.of(sku)).get(sku);
+        CatalogItems.Item item = catalog.items(List.of(sku)).get(sku);
         return item == null ? sku : item.name();
     }
 
     private <T> List<T> named(List<T> rows, Function<T, String> sku, BiFunction<T, String, T> name) {
-        Map<String, CatalogPort.Item> items = catalog.items(rows.stream().map(sku).distinct().toList());
+        Map<String, CatalogItems.Item> items = catalog.items(rows.stream().map(sku).distinct().toList());
         return rows.stream().map(row -> {
-            CatalogPort.Item item = items.get(sku.apply(row));
+            CatalogItems.Item item = items.get(sku.apply(row));
             return item == null ? row : name.apply(row, item.name());
         }).toList();
     }

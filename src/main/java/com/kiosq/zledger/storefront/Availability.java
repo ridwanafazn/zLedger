@@ -1,6 +1,6 @@
 package com.kiosq.zledger.storefront;
 
-import com.kiosq.zledger.inventory.StockPort;
+import com.kiosq.zledger.inventory.OrderStock;
 
 /** Ketersediaan untuk pembeli. Angka persisnya hanya untuk petugas. */
 public enum Availability {
@@ -10,6 +10,6 @@ public enum Availability {
         if (available <= 0) {
             return OUT;
         }
-        return available <= StockPort.LOW ? LOW : AVAILABLE;
+        return available <= OrderStock.LOW ? LOW : AVAILABLE;
     }
 }

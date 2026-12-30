@@ -22,6 +22,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * <ul>
  *   <li>Publik: login, register, refresh, logout, ganti password (memeriksa password lama), Swagger/OpenAPI, health/info,
  *       dan {@code /actuator/prometheus} (hanya ada di port manajemen, yang tidak diteruskan reverse proxy)</li>
+ *   <li>{@code /internal/**}: hanya token service (ADR-013)</li>
  *   <li>{@code /api/v1/users/**}: ADMIN</li>
  *   <li>{@code /api/v1/settlements/**} dan {@code /api/v1/reconciliation/**}: ADMIN</li>
  *   <li>{@code POST /payment-proofs}: CUSTOMER/MERCHANT/ADMIN; {@code DELETE /payment-proofs/*}: ADMIN</li>
@@ -52,6 +53,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/change-password",
                                 "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",
                                 "/actuator/health", "/actuator/info", "/actuator/prometheus").permitAll()
+                        .requestMatchers("/internal/**").hasRole(JwtService.SERVICE_ROLE)
                         .requestMatchers("/api/v1/users/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/settlements", "/api/v1/settlements/**",

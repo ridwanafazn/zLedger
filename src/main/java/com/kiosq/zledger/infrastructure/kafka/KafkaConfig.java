@@ -84,6 +84,8 @@ public class KafkaConfig {
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(consumerFactory);
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
+        // Meneruskan jejak dari header traceparent yang dikirim OutboxRelay.
+        factory.getContainerProperties().setObservationEnabled(true);
         factory.setCommonErrorHandler(kafkaErrorHandler);
         // Dinyalakan KafkaListenerStarter: Kafka yang mati tidak boleh menggagalkan startup aplikasi.
         factory.setAutoStartup(false);

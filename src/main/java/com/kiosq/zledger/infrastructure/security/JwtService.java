@@ -21,8 +21,9 @@ import java.util.List;
 @Service
 public class JwtService {
 
-    /** Waktu terbit dalam milidetik; {@code iat} standar hanya sampai detik. */
+    static final String SERVICE_ROLE = "SERVICE";
     private static final String READ_ONLY = "read_only";
+    /** Waktu terbit dalam milidetik; {@code iat} standar hanya sampai detik. */
     private static final String ISSUED_AT_MS = "iat_ms";
 
     private final SecretKey signingKey;
@@ -50,6 +51,15 @@ public class JwtService {
                 .expiration(Date.from(now.plusSeconds(expirySeconds())))
                 .signWith(signingKey)
                 .compact();
+    }
+
+    /** Token satu menit untuk memanggil {@code /internal} service lain. Role-nya tidak bisa dimiliki pengguna. */
+    public String generateServiceToken(String service) {
+        Instant now = Instant.now();
+        return Jwts.builder().subject("service:" + service).claim("roles", List.of(SERVICE_ROLE))
+                .claim(ISSUED_AT_MS, now.toEpochMilli())
+                .issuedAt(Date.from(now)).expiration(Date.from(now.plusSeconds(60)))
+                .signWith(signingKey).compact();
     }
 
     /**

@@ -12,6 +12,7 @@ import com.kiosq.zledger.dto.PageResponse;
 import com.kiosq.zledger.infrastructure.ResourceConflictException;
 import com.kiosq.zledger.repository.AccountRepository;
 import com.kiosq.zledger.repository.LocationRepository;
+import com.kiosq.zledger.repository.UserRoleLocationRepository;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -33,10 +34,11 @@ import java.util.stream.Collectors;
  */
 @Service
 @RequiredArgsConstructor
-public class LocationService {
+public class LocationService implements LocationPort {
 
     private final LocationRepository locationRepository;
     private final AccountRepository accountRepository;
+    private final UserRoleLocationRepository grantRepository;
 
     @Transactional(readOnly = true)
     public List<LocationResponse> list(LocationType type, String city) {
@@ -45,7 +47,7 @@ public class LocationService {
                 .toList();
     }
 
-    /** Lokasi aktif yang nama, kode, atau kotanya memuat {@code q}. */
+    @Override
     @Transactional(readOnly = true)
     public List<LocationResponse> active(LocationType type, String q) {
         return locationRepository.search(type, Location.ACTIVE, like(q), exact(q), PageRequest.of(0, Integer.MAX_VALUE))
@@ -67,6 +69,7 @@ public class LocationService {
                 .build();
     }
 
+    @Override
     @Transactional(readOnly = true)
     public LocationResponse get(UUID id, boolean includeInactive) {
         return locationRepository.findById(id)
@@ -75,29 +78,25 @@ public class LocationService {
                 .orElseThrow(() -> notFound(id));
     }
 
-    @Transactional(readOnly = true)
-    public void requireActive(UUID id) {
-        if (!locationRepository.existsByIdAndStatus(id, Location.ACTIVE)) {
-            throw notFound(id);
-        }
-    }
-
     /** Toko penerima pembayaran ini, termasuk yang sudah tutup. */
     @Transactional(readOnly = true)
     public Optional<LocationResponse> byMerchant(String merchantId) {
         return locationRepository.findByLedgerOwnerId(merchantId).map(LocationResponse::of);
     }
 
-    /** Termasuk yang sudah tutup. */
+    @Override
     @Transactional(readOnly = true)
     public Map<UUID, LocationResponse> byId(Collection<UUID> ids) {
         return locationRepository.findAllById(ids).stream()
                 .collect(Collectors.toMap(Location::getId, LocationResponse::of));
     }
 
+    @Override
     @Transactional(readOnly = true)
-    public Set<UUID> existing(Collection<UUID> ids) {
-        return locationRepository.findAllById(ids).stream().map(Location::getId).collect(Collectors.toSet());
+    public Set<String> grants(String username) {
+        return grantRepository.findByUsername(username).stream()
+                .map(grant -> grant.getRole() + ":" + grant.getLocationId())
+                .collect(Collectors.toSet());
     }
 
     @Transactional

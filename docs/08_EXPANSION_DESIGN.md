@@ -74,7 +74,8 @@ flowchart LR
     K --> ES[(Elasticsearch)]
 ```
 
-Alasan urutan dan batasnya: [ADR-011](ADR/011-module-boundaries.md).
+Sudah dibuat. Alasan urutan dan batasnya: [ADR-011](ADR/011-module-boundaries.md) dan [ADR-013](ADR/013-service-split.md).
+Ledger dan order memakai satu server PostgreSQL dengan database terpisah. VPS tetap menjalankan mode satu proses.
 
 ## 4. Model data F1–F3
 
@@ -244,8 +245,10 @@ terdaftar. Endpoint ini dihapus setelah kiosk dan uji di `/proof` memakai v2 **d
 | `loyalty-points-awarded` | `transactionId` | Pembayaran | Sudah ada |
 | `order-events` | `orderId` | Dibayar, selesai, di-refund | F3.2 |
 | `stock-events` | `locationId:sku` | Pergerakan stok | F4.3 |
+| `catalog-events` | `sku` | Produk dibuat atau diubah | F5.5 |
 | `<topik>.dlt` | Sama | Gagal setelah 5 percobaan | F1.3 |
 
+- Bentuk setiap event ada di [`docs/events`](events/README.md) dan dijaga test.
 - Pengiriman *at-least-once*; semua consumer harus idempotent.
 - Relay mengambil event dengan `FOR UPDATE SKIP LOCKED`, dan hanya bila tidak ada event lebih lama yang belum terkirim untuk
   kunci yang sama. `SKIP LOCKED` saja tidak menjaga urutan.
@@ -295,8 +298,9 @@ F4 sudah dibuat. Keputusan batch dan karantinanya di [ADR-012](ADR/012-lots-and-
 | F4.6 | `serialized_assets`, `asset_events`, `asset_swaps` | `locations` |
 | F4.7 | `franchise_agreements` | `locations.ledger_owner_id`, settlement sekarang |
 
-Di F5.3, transaksi tunggal "Bayar" menjadi saga: order meminta inventory mengunci reservasi, meminta ledger mendebit, dan
-membatalkan kuncian bila debit gagal. Status `COMMITTED` dan kunci jurnal per pesanan sudah cukup untuk langkah ulangnya.
+F5 sudah dibuat: tiga service dan gateway ([ADR-013](ADR/013-service-split.md)), saga pengganti transaksi tunggal
+([ADR-014](ADR/014-order-saga.md)), Oracle untuk inventory ([ADR-015](ADR/015-oracle-inventory.md)), dan pencarian
+([ADR-016](ADR/016-product-search.md)). Menjalankannya: `deploy/compose.split.yaml`.
 
 ## 13. Syarat selesai per fase
 
@@ -310,6 +314,7 @@ membatalkan kuncian bila debit gagal. Status `COMMITTED` dan kunci jurnal per pe
 | F2 | Rekonsiliasi stok 0 selisih pada data 500 toko, 5 DC, 5.000 SKU |
 | F3 | 1.000 pembeli untuk 100 barang menghasilkan tepat 100 pesanan lewat API; satu kunci tidak menagih dua kali |
 | F4 | Penerimaan kembar tercatat sekali, batch terdekat keluar dulu, batch yang ditarik tidak bisa terjual, rekonsiliasi stok 0 selisih, dan rollback ke F3 aman |
+| F5 | 200 pembeli berebut 50 barang lintas service menghasilkan tepat 50 lunas; jawaban yang hilang di tiap langkah berakhir dengan satu tagihan dan stok yang benar; uji yang sama lulus di Oracle |
 
 ## 14. Hasil uji rancangan skema
 

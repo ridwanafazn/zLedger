@@ -70,7 +70,7 @@ export function setup() {
   if (!RACE) return { tokens, stores };
 
   const admin = send('POST', 'setup', '/auth/login', null,
-    { username: 'owner-admin', password: __ENV.OWNER_ADMIN_PASSWORD }).json('accessToken');
+    { username: __ENV.ADMIN_USER || 'owner-admin', password: __ENV.OWNER_ADMIN_PASSWORD }).json('accessToken');
   const sku = `rebutan-${id().slice(0, 8)}`;
   const store = stores[0];
   const made = send('POST', 'setup', '/products', admin,
@@ -102,7 +102,8 @@ export default function ({ tokens, stores, sku }) {
   }
   const payment = send('POST', 'pay', `/orders/${order.json('id')}/pay`, token, { idr: total, points: 0 });
   check(payment, { 'lunas atau saldo habis': (r) => r.status === 200 || r.json('errorCode') === 'BALANCE_INSUFFICIENT' });
-  if (payment.status === 200) paid.add(1);
+  // 200 dengan status lain berarti pembayarannya masih diproses.
+  if (payment.status === 200 && payment.json('status') === 'PAID') paid.add(1);
   else if (payment.json('errorCode') === 'BALANCE_INSUFFICIENT') {
     broke.add(1);
     send('POST', 'cancel', `/orders/${order.json('id')}/cancel`, token, {});

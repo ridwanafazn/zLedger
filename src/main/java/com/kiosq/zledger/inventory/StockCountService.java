@@ -1,6 +1,6 @@
 package com.kiosq.zledger.inventory;
 
-import com.kiosq.zledger.catalog.CatalogPort;
+import com.kiosq.zledger.catalog.CatalogItems;
 import com.kiosq.zledger.dto.LocationResponse;
 import com.kiosq.zledger.dto.PageResponse;
 import com.kiosq.zledger.infrastructure.Documents;
@@ -9,7 +9,7 @@ import com.kiosq.zledger.inventory.StockCountRepository.Count;
 import com.kiosq.zledger.inventory.StockCountResponse.Status;
 import com.kiosq.zledger.inventory.StockPort.Movement;
 import com.kiosq.zledger.inventory.StockPort.MovementType;
-import com.kiosq.zledger.service.LocationService;
+import com.kiosq.zledger.service.LocationPort;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -33,8 +33,8 @@ class StockCountService {
     private final StockCountRepository repository;
     private final StockRepository balances;
     private final StockService stock;
-    private final CatalogPort catalog;
-    private final LocationService locations;
+    private final CatalogItems catalog;
+    private final LocationPort locations;
 
     @Transactional
     public StockCountResponse open(UUID locationId, String actor) {
@@ -53,11 +53,11 @@ class StockCountService {
     public StockCountResponse get(UUID id) {
         Count count = find(id);
         List<StockCountRepository.Item> items = repository.items(id);
-        Map<String, CatalogPort.Item> names = catalog.items(
+        Map<String, CatalogItems.Item> names = catalog.items(
                 items.stream().map(StockCountRepository.Item::sku).toList());
         boolean blind = count.status() == Status.COUNTING;
         return view(count, locations.byId(List.of(count.locationId())), items.stream().map(item -> {
-            CatalogPort.Item product = names.get(item.sku());
+            CatalogItems.Item product = names.get(item.sku());
             return new StockCountResponse.Item(item.sku(), product == null ? item.sku() : product.name(),
                     product == null ? "" : product.unit(), item.counted(), blind ? null : item.system(),
                     item.countedBy(), item.countedAt());
@@ -79,7 +79,7 @@ class StockCountService {
     @Transactional
     public StockCountResponse record(UUID id, StockCountRequest.Line line, String actor) {
         Count count = lock(id, Status.COUNTING);
-        CatalogPort.Item item = catalog.items(List.of(line.sku())).get(line.sku());
+        CatalogItems.Item item = catalog.items(List.of(line.sku())).get(line.sku());
         if (item == null || item.bundle()) {
             throw new IllegalArgumentException("Opname hanya untuk barang satuan yang ada di katalog: " + line.sku());
         }

@@ -133,6 +133,17 @@ Skrip ini membackup database, menguji backup itu dengan memulihkannya ke Postgre
 lalu mengganti container aplikasi. Bila aplikasi tidak sehat dalam 180 detik, versi sebelumnya dipasang lagi.
 Database tidak ikut dikembalikan; versi sebelumnya berjalan di atas skema yang baru.
 
+**Sebelum rollback ke F4 dari F5**, pastikan tidak ada pekerjaan pesanan yang tertahan. F4 tidak mengenalnya, jadi uang yang sudah
+terpotong untuk pesanan itu tidak akan pernah ditandai lunas. Hasil kueri ini harus kosong; bila tidak, biarkan F5 menyala sampai
+kosong (`last_error` menjelaskan apa yang ditunggu):
+
+```bash
+docker compose exec -T postgres psql -U finledger -d finledger \
+  -c "SELECT order_id, kind, attempts, last_error FROM order_sagas WHERE status = 'RUNNING'"
+```
+
+`release.sh` mengembalikan versi lama sendiri hanya bila F5 gagal menyala. Jalankan juga kueri di atas setelah itu terjadi.
+
 **Setelah rollback ke F3 dari F4**, semua belanja tetap jalan dan barang yang ditarik tetap tidak bisa dijual. Barang yang sedang di
 jalan baru bisa diterima setelah F4 dipasang lagi. Barang yang dijual selama rollback tidak mengurangi batch-nya, jadi rekonsiliasi
 stok bisa menunjukkan selisih batch sampai barang itu bergerak lagi; jumlah stoknya sendiri tetap benar.

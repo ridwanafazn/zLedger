@@ -2,7 +2,7 @@ package com.kiosq.zledger.order;
 
 import com.kiosq.zledger.dto.LocationResponse;
 import com.kiosq.zledger.dto.PageResponse;
-import com.kiosq.zledger.service.LocationService;
+import com.kiosq.zledger.service.LocationPort;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -23,7 +23,8 @@ class OrderViews {
     private static final Set<OrderStatus> HANDED_OVER = Set.of(OrderStatus.OUT_FOR_DELIVERY, OrderStatus.COMPLETED);
 
     private final OrderRepository repository;
-    private final LocationService locations;
+    private final LocationPort locations;
+    private final SagaRepository sagas;
 
     OrderResponse one(OrderRepository.Order order) {
         return views(List.of(order), repository.history(order.id())).getFirst();
@@ -50,6 +51,7 @@ class OrderViews {
                 .collect(Collectors.groupingBy(RefundResponse::orderId));
         Map<UUID, LocationResponse> stores = locations.byId(
                 orders.stream().map(OrderRepository.Order::locationId).collect(Collectors.toSet()));
+        Map<UUID, Saga.Kind> running = sagas.running(byId.keySet());
         return orders.stream().map(order -> {
             LocationResponse store = stores.get(order.locationId());
             return new OrderResponse(order.id(), order.number(), order.ownerId(), order.status(),
@@ -62,7 +64,7 @@ class OrderViews {
                     items.getOrDefault(order.id(), List.of()).stream().map(item -> new OrderResponse.Item(item.id(),
                             item.sku(), item.name(), item.unitPrice(), item.quantity(), item.discount(),
                             item.refunded())).toList(),
-                    refunds.getOrDefault(order.id(), List.of()), history);
+                    refunds.getOrDefault(order.id(), List.of()), history, running.containsKey(order.id()));
         }).toList();
     }
 

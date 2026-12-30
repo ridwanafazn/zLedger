@@ -76,6 +76,10 @@ All endpoints are prefixed with `/api/v1`.
 - Waralaba: `GET /franchise/stores/{id}`, `GET /franchise/stores/{id}/settlements` (pemilik toko itu, ADMIN),
   `POST /franchise/agreements` (ADMIN) `{ locationId, royaltyPercent, startsOn, note }`. Persentase settlement toko yang punya
   perjanjian mengikuti perjanjian itu; satu settlement tidak boleh melewati dua perjanjian.
+- Pesanan memuat `processing`. `true` berarti perubahan terakhirnya belum pasti, misalnya ledger belum menjawab pembayaran.
+  Jangan tawarkan bayar atau batal; baca ulang pesanannya, atau kirim `pay` yang sama lagi. Tidak akan ditagih dua kali.
+- `503` `SERVICE_UNAVAILABLE`: sebagian layanan mati. Pada `POST /orders` pesanannya tidak dibuat; kirim ulang dengan kunci yang sama.
+- `POST /admin/search/rebuild` (ADMIN) → `{ products }`. Hanya ada bila Elasticsearch dipasang.
 - `POST /ledger/checkout` (v1, tanpa daftar barang) tetap ada untuk uji di `/proof` dan **tidak mengurangi stok**.
   `POST /ledger/transactions/{id}/reverse` menolak pembayaran pesanan; pakai pengembalian pesanan.
 - `POST /users`, `GET /users`, `GET /users/{id}`, `PATCH /users/{id}/status`,

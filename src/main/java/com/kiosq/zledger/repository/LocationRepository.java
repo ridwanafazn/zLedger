@@ -19,8 +19,6 @@ public interface LocationRepository extends JpaRepository<Location, UUID> {
 
     boolean existsByLedgerOwnerIdAndStatus(String ledgerOwnerId, String status);
 
-    boolean existsByIdAndStatus(UUID id, String status);
-
     Optional<Location> findByLedgerOwnerId(String ledgerOwnerId);
 
     Optional<Location> findByCode(String code);

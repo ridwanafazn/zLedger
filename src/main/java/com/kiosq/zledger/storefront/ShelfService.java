@@ -6,8 +6,8 @@ import com.kiosq.zledger.catalog.ProductResponse;
 import com.kiosq.zledger.domain.enums.LocationType;
 import com.kiosq.zledger.dto.LocationResponse;
 import com.kiosq.zledger.dto.PageResponse;
-import com.kiosq.zledger.inventory.StockPort;
-import com.kiosq.zledger.service.LocationService;
+import com.kiosq.zledger.inventory.OrderStock;
+import com.kiosq.zledger.service.LocationPort;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -27,8 +27,8 @@ import java.util.UUID;
 class ShelfService {
 
     private final CatalogPort catalog;
-    private final StockPort stock;
-    private final LocationService locations;
+    private final OrderStock stock;
+    private final LocationPort locations;
 
     PageResponse<ShelfProduct> browse(String category, String q, String status, UUID locationId, int page, int size) {
         Set<String> skus = null;
