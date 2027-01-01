@@ -101,7 +101,7 @@ This is a comparison, not a claim: the system has never handled vehicle parts.
 
 ## Limits
 
-- The public demo still runs an earlier version. Orders, supply chain and the separate services run locally and in CI.
+- The public demo runs as a single process with one store. The separate services, Oracle and Elasticsearch run only locally and in CI.
 - All load figures come from one laptop. They show that the results are correct under pressure, not what a data center would reach.
 - One store takes its payments one at a time, because they all credit the same account. At about 100 payments per second to a single
   store, p95 rose to 600 ms. Splitting that account is the next step if one store ever needs more.

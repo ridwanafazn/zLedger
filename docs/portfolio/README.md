@@ -78,8 +78,8 @@ kredit ini di halaman portofolio. Logo teknologi dari Simple Icons; merek milik 
 
 ## Penayangan
 
-Dipakai di https://ridwanafazn.my.id/projects/zledger sejak 27 Desember 2026. Gambar 1 Januari 2027 belum diunggah ke sana. Di Cloudinary, gambarnya bernama
-`portfolio/zledger-v2-<nama>`, misalnya `zledger-v2-04-struk`. Gambar lama dibiarkan di sana untuk jaga-jaga.
+Dipakai di https://ridwanafazn.my.id/projects/kiosq, diperbarui 1 Januari 2027 lewat panel admin situs itu. Di Cloudinary, gambarnya
+bernama `portfolio/zledger-v3-<nama>`, misalnya `zledger-v3-04-struk`; gambar 13, 14, dan splash masih memakai `zledger-v2-`. Gambar lama dibiarkan di sana untuk jaga-jaga.
 Isi halamannya ada di database situs portofolio, jadi perubahan teks di sini tidak otomatis tampil.
 
 ## Cara mengulang angkanya
