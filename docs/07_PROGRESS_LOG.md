@@ -135,6 +135,7 @@
 | 2026-12-30 | **F5 (tiga service), belum dipasang di VPS.** F5.0: kontrak event berversi. F5.1: jejak OpenTelemetry. F5.2–F5.3: service ledger, order, dan inventory dari satu jar, dengan saga yang menyelesaikan atau membatalkan pesanan setelah gangguan (V21). F5.4: gateway. F5.5: pencarian Elasticsearch dari Kafka. F5.6: inventory di Oracle. VPS tetap memakai satu proses tanpa komponen baru. Uji di stack nyata menemukan dua hal: gateway hanya melewatkan 25 permintaan bersamaan per service lalu menganggap service rusak, dan pencarian menunggu tanpa batas saat Elasticsearch membeku; keduanya sudah diperbaiki dan dijaga test |
 | 2026-12-30 | **F6.0–F6.1 (load test pembanding dan JVM), di laptop.** F5 membayar dalam 20 ms, F4 11 ms, karena langkah saga ditulis ke disk satu per satu. Tiga setelan JVM lain tidak lebih baik, jadi tidak ada yang diubah. Nomor dokumen kini delapan karakter acak: dengan enam, dua pesanan mendapat nomor kembar |
 | 2026-12-30 | **F6.2 (simulasi gangguan), di laptop.** Tujuh gangguan saat transaksi berjalan: aplikasi, PostgreSQL, Redis, dan Kafka dimatikan atau dibekukan. Tidak ada tagihan ganda atau stok selisih. Diperbaiki: database mati kini dijawab `503` dalam 5 detik, login tidak lagi menyebut password salah, dan refresh token tidak hangus |
+| 2027-01-01 | **F6.3 (bukti dan dokumen), di laptop.** Tab "Hasil uji" di `/proof`, [runbook](09_RUNBOOK.md) yang perintahnya dicoba di stack lokal, studi kasus berbahasa Inggris, dan alert untuk pesanan yang tertahan. F6 selesai |
 
 ## Catatan CI
 

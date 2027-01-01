@@ -1,6 +1,6 @@
 # 08. Rancangan Ekspansi Kiosq (F1.0)
 
-- **Status:** F1–F5 selesai di kode, belum dipasang di VPS. F6 masih rancangan.
+- **Status:** F1–F6 selesai di kode, belum dipasang di VPS.
 - **Tanggal:** 2026-12-30
 - **Cakupan:** rinci untuk F1–F4, garis besar untuk F5–F6 (dirinci sebelum fasenya dimulai).
 - **Lampiran:** [skema SQL](design/f1-f3-schema-draft.sql), [skrip uji](design/verify-schema-draft.sh), [ADR 006–012](ADR/). Lampiran dibuat sebelum F4; penghapusan `MERCHANT` di sana masih bernomor V18

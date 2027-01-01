@@ -103,6 +103,15 @@ groups:
           summary: "Pesan Kafka gagal diproses"
           description: "{{ $value }} pesan {{ $labels.topic }} masuk .dlt. Perbaiki penyebabnya, lalu POST /api/v1/admin/dead-letters/replay."
 
+      - alert: FinLedgerSagaStuck
+        expr: increase(finledger_saga_postponed_total{application="finledger-engine"}[30m]) > 3
+        labels:
+          severity: critical
+          component: order
+        annotations:
+          summary: "Pesanan tertahan di tengah jalan"
+          description: "Langkah {{ $labels.kind }} ditunda {{ $value }} kali dalam 30 menit. Lihat \"Pesanan tertahan\" di docs/09_RUNBOOK.md."
+
   - name: finledger-capacity
     rules:
       - alert: FinLedgerHikariPoolSaturated

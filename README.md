@@ -78,7 +78,8 @@ com.kiosq.zledger
 | Tests | JUnit, Mockito, Testcontainers, ArchUnit, k6 |
 | Monitoring | Prometheus, Grafana, OpenTelemetry traces |
 
-Decisions and their trade-offs are in [docs/ADR](docs/ADR/).
+Decisions and their trade-offs are in [docs/ADR](docs/ADR/). Start with the [case study](docs/portfolio/case-study.en.md); what to do when
+something breaks is in the [runbook](docs/09_RUNBOOK.md) (Indonesian).
 
 ## Run it locally
 
