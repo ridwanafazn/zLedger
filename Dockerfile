@@ -17,7 +17,7 @@ COPY src ./src
 RUN mvn clean package -DskipTests -B -q
 
 # ---- Runtime Stage ----
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 WORKDIR /app
 
 # Perbaikan keamanan Alpine sering lebih baru daripada image dasarnya
