@@ -68,8 +68,8 @@ docker compose ps
 docker compose logs -f app      # tunggu baris "Started FinLedgerEngineApplication"
 ```
 
-Pertama kali, build memakan beberapa menit. Flyway membuat skema (V1 sampai V11) dan menyemai tiga akun
-(`admin`, `merchant`, `customer`) memakai password dari `.env`.
+Pertama kali, build memakan beberapa menit. Flyway membuat skema dan menyemai tiga akun demo
+(`admin`, `merchant`, `customer`) serta admin Anda sendiri (`OWNER_ADMIN_USERNAME`) memakai password dari `.env`.
 
 ## 5. Isi akun demo
 
@@ -79,7 +79,7 @@ username-nya, sehingga skrip ini juga perlu dijalankan ulang di database lama.
 Jalankan dari komputer mana pun yang punya `bash` dan `curl`:
 
 ```bash
-ADMIN_PASSWORD='<password admin dari .env>' ./seed-demo.sh https://<DOMAIN>
+OWNER_ADMIN_PASSWORD='<dari .env>' ./seed-demo.sh https://<DOMAIN>
 ```
 
 Skrip ini juga membuat tiga voucher contoh (`KOPI-SUSU`, `TAS-KAIN`, `TELUR-10`) yang berlaku sampai akhir tahun
@@ -107,7 +107,7 @@ menyembunyikan bagian itu.
 
 ```bash
 curl -s https://<DOMAIN>/actuator/health            # {"status":"UP"...}
-curl -s -o /dev/null -w '%{http_code}\n' https://<DOMAIN>/actuator/env   # harus 404
+curl -s -o /dev/null -w '%{http_code}\n' https://<DOMAIN>/actuator/prometheus   # harus 404
 ```
 
 Buka frontend, login, lakukan satu checkout, lalu jalankan keempat tab di `/proof`
@@ -117,19 +117,105 @@ Buka frontend, login, lakukan satu checkout, lalu jalankan keempat tab di `/proo
 
 ```bash
 cd /opt/zledger/deploy
-git pull && docker compose up -d --build     # perbarui
 docker compose logs -f app                   # log
 docker compose restart app                   # restart aplikasi saja
 docker compose down                          # hentikan (data tetap di volume)
 ```
 
-Backup database (jalankan terjadwal lewat cron bila perlu):
+### Memasang versi baru
+
+Untuk rilis pertama dari versi lama ke F6, ikuti [RELEASE-F6.md](RELEASE-F6.md).
 
 ```bash
-docker compose exec -T postgres pg_dump -U finledger finledger | gzip > /root/zledger-$(date +%F).sql.gz
+git pull
+./release.sh ghcr.io/ridwanafazn/zledger:<sha commit di main>
 ```
 
-Pulihkan: `gunzip -c file.sql.gz | docker compose exec -T postgres psql -U finledger finledger`.
+Skrip ini membackup database, menguji backup itu dengan memulihkannya ke PostgreSQL sementara, menarik image,
+lalu mengganti container aplikasi. Bila aplikasi tidak sehat dalam 180 detik, versi sebelumnya dipasang lagi.
+Database tidak ikut dikembalikan; versi sebelumnya berjalan di atas skema yang baru.
+
+**Sebelum rollback ke F4 dari F5**, pastikan tidak ada pekerjaan pesanan yang tertahan. F4 tidak mengenalnya, jadi uang yang sudah
+terpotong untuk pesanan itu tidak akan pernah ditandai lunas. Hasil kueri ini harus kosong; bila tidak, biarkan F5 menyala sampai
+kosong (`last_error` menjelaskan apa yang ditunggu):
+
+```bash
+docker compose exec -T postgres psql -U finledger -d finledger \
+  -c "SELECT order_id, kind, attempts, last_error FROM order_sagas WHERE status = 'RUNNING'"
+```
+
+`release.sh` mengembalikan versi lama sendiri hanya bila F5 gagal menyala. Jalankan juga kueri di atas setelah itu terjadi.
+
+**Setelah rollback ke F3 dari F4**, semua belanja tetap jalan dan barang yang ditarik tetap tidak bisa dijual. Barang yang sedang di
+jalan baru bisa diterima setelah F4 dipasang lagi. Barang yang dijual selama rollback tidak mengurangi batch-nya, jadi rekonsiliasi
+stok bisa menunjukkan selisih batch sampai barang itu bergerak lagi; jumlah stoknya sendiri tetap benar.
+
+**Setelah rollback ke versi sebelum F3**, checkout lama berjalan lagi, tetapi pesanan tidak terlihat dan stok yang ditahannya baru
+dilepas setelah F3 dipasang kembali. Selama itu jangan membatalkan pembayaran berkunci `ORDER-PAY-` lewat `/pengembalian`: versi itu tidak
+mengenal pesanan, sehingga uangnya bisa dikembalikan dua kali.
+
+**Setelah rollback ke versi sebelum F1.4**, login pengguna yang punya role baru (termasuk akun demo `merchant`) dan
+daftar pengguna gagal, karena versi lama tidak mengenal role itu. Belanja dan akun lain tetap jalan. Bila akan lama
+memakai versi lama, hapus role baru; setelah naik lagi, berikan ulang lewat halaman Pengguna:
+
+```bash
+docker compose exec -T postgres psql -U finledger -d finledger \
+  -c "DELETE FROM app_user_roles WHERE role NOT IN ('ADMIN','MERCHANT','CUSTOMER')"
+```
+
+Uji restore memakai sekitar 256 MB RAM sementara; lihat `free -h` dulu. Image di GitHub Container Registry
+bersifat privat sampai Anda mengubahnya jadi publik di halaman package, atau jalankan `docker login ghcr.io` di VPS.
+
+Workflow **Deploy** di GitHub Actions menjalankan perintah yang sama lewat SSH. Buat dulu environment
+`production` berisi secret `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, dan `VPS_KNOWN_HOSTS`.
+
+Yang perlu dilakukan sekali saat pindah dari versi sebelum port 8081:
+
+1. Sebelum `release.sh`, isi `OWNER_ADMIN_PASSWORD` di `deploy/.env`. Bila VPS memakai proxy bersama, isi juga
+   `COMPOSE_FILE=compose.yaml:compose.shared-proxy.yaml`; `release.sh` menolak jalan bila ini terlupa.
+2. Perbarui blok zLedger di Caddyfile sesuai contoh terbaru, tepat setelah `release.sh` selesai.
+   Bila versi lama dipasang kembali, kembalikan juga blok Caddyfile-nya.
+3. Deploy frontend versi baru segera sesudahnya. Frontend lama membaca metrik dari alamat yang sudah ditutup, dan
+   uji konkurensinya butuh admin yang bisa menulis.
+4. Periksa akun admin lain di halaman Pengguna (saring Peran: Admin). Sebelum versi ini siapa pun bisa masuk sebagai
+   `admin` dan membuat admin baru; akun seperti itu tidak ikut menjadi read-only, jadi nonaktifkan yang bukan milik Anda.
+
+**Mulai F2, kiosk mengambil produk dari API.** Pasang backend dulu, baru frontend. Bila backend dikembalikan ke versi sebelum F2,
+kembalikan juga frontend-nya, karena versi lama tidak punya `/products`.
+
+### Data simulasi (pilihan)
+
+`./seed-simulation.sh` menambah 500 toko, 5 DC, 5.000 produk, dan sekitar 700.000 pergerakan stok (±430 MB). Riwayat stok hanya
+bisa ditambah, jadi data ini tidak bisa dihapus lewat aplikasi; satu-satunya jalan kembali adalah backup yang dibuat skrip itu.
+Untuk VPS kecil: `STORES=50 SKUS=1000 PER_STORE=300 ./seed-simulation.sh`.
+
+### Backup
+
+```bash
+./backup.sh            # /var/backups/zledger, disimpan 14 hari
+./verify-backup.sh     # pulihkan backup terbaru ke database sementara, lalu cek isi dan selisih ledger
+./restore.sh <file>    # ganti isi database; yang lama dibackup dulu
+```
+
+Jadwalkan lewat cron (`crontab -e`), tiap hari jam 02.00:
+
+```
+0 2 * * * cd /opt/zledger/deploy && { ./backup.sh && ./verify-backup.sh; } >> /var/log/zledger-backup.log 2>&1
+```
+
+Backup di VPS yang sama hilang bila VPS-nya hilang. Isi `BACKUP_REMOTE` dengan tujuan rclone untuk menyalinnya keluar.
+Isi Redis (sesi masuk dan kunci idempotency) tidak dibackup: setelah VPS dibangun ulang, pengguna cukup masuk lagi.
+
+### Merekam JFR
+
+Di image Alpine ini JFR gagal menulis file hasilnya (`Unable to complete I/O operation`; terlihat di Docker Desktop, belum dicoba di VPS).
+Rekaman mentahnya tetap utuh, jadi simpan foldernya dengan menambahkan ini ke `JAVA_TOOL_OPTIONS`:
+
+```
+-XX:FlightRecorderOptions=repository=/tmp/jfr,preserve-repository=true -XX:StartFlightRecording=delay=60s,duration=60s,settings=profile
+```
+
+Salin keluar sebelum container dibuat ulang: `docker compose cp app:/tmp/jfr ./jfr`, lalu buka file `.jfr` di dalamnya.
 
 ## VPS yang sudah punya Caddy (port 80/443 terpakai)
 
@@ -144,22 +230,22 @@ docker compose -f compose.yaml -f compose.shared-proxy.yaml up -d --build postgr
 Lalu tambahkan blok di `Caddyfile.shared-proxy.example` ke Caddyfile proxy yang sudah ada
 (cadangkan dulu, jalankan `caddy validate`, baru `caddy reload`). Nama jaringan di
 `compose.shared-proxy.yaml` harus sama dengan jaringan Docker milik proxy itu. Perbarui dengan
-perintah `up -d --build` yang sama; jangan memakai `docker compose up` tanpa nama service.
+`release.sh` setelah mengisi `COMPOSE_FILE=compose.yaml:compose.shared-proxy.yaml` di `.env`;
+jangan memakai `docker compose up` tanpa nama service.
 
 Catatan: `DOMAIN` tetap harus ada di `.env` karena compose memeriksa seluruh file.
 
 ## Yang terbuka ke internet
 
-Caddy hanya meneruskan `/api/*`, `/actuator/health`, `/actuator/prometheus`, dan dokumentasi
-(`/swagger-ui*`, `/v3/api-docs*`). Sisanya dijawab 404.
+Caddy hanya meneruskan `/api/*`, `/actuator/health`, dan dokumentasi
+(`/swagger-ui*`, `/v3/api-docs*`). Sisanya dijawab 404. Metrik Prometheus ada di port 8081 yang tidak dibuka;
+Pusat bukti membaca angkanya lewat `GET /api/v1/admin/metrics` dengan token admin.
 
-- `/actuator/prometheus` sengaja terbuka karena tab System di Proof Center membacanya dari server Vercel,
-  yang tidak punya IP tetap. Isinya hanya metrik agregat.
 - Swagger terbuka agar dokumentasi API bisa dilihat. Hapus `/swagger-ui*` dan `/v3/api-docs*` dari
   `deploy/Caddyfile` bila tidak ingin dipublikasikan.
-- Ketiga akun demo, termasuk `admin`, sengaja dibuat publik agar portofolio bisa dicoba. Admin bisa membuat
-  user dan voucher serta menonaktifkan user lewat API, jadi pengunjung bisa mengubah data demo (misalnya
-  menonaktifkan akun `customer`). Bila itu terjadi, pulihkan dengan `docker compose down -v` lalu
-  `up -d` dan jalankan ulang `seed-demo.sh` (semua data demo ikut terhapus), atau batasi akses admin
-  dengan menyembunyikannya dari halaman login.
-- Jangan membuka port 5432, 6379 atau 9092 di firewall; compose memang tidak mempublikasikannya.
+- Password ketiga akun demo sengaja dipublikasikan. `admin` hanya bisa melihat dan menjalankan dua uji di Pusat bukti,
+  tetapi ia tetap bisa membaca daftar pengguna dan transaksi, termasuk milik orang yang mendaftar sendiri.
+  Set `ADMIN_READ_ONLY=false` hanya di komputer lokal.
+- Batas percobaan masuk dihitung per username dan alamat IP. Lewat frontend di Vercel, alamat yang terlihat adalah
+  milik Vercel, jadi praktis batasnya per username.
+- Jangan membuka port 5432, 6379, 8081 atau 9092 di firewall; compose memang tidak mempublikasikannya.

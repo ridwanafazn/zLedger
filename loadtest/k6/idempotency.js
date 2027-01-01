@@ -21,9 +21,13 @@ export const options = {
     },
   },
   thresholds: {
+    checks: ['rate==1'],
     http_req_failed: ['rate==0'],
   },
 };
+
+// Penolakan yang memang diharapkan tidak dihitung sebagai kegagalan.
+http.setResponseCallback(http.expectedStatuses({ min: 200, max: 299 }, 409));
 
 const BASE = __ENV.BASE_URL || 'http://localhost:8080';
 
@@ -35,7 +39,7 @@ function login(username, password) {
 }
 
 export function setup() {
-  const adminToken = login('admin', 'admin123');
+  const adminToken = login(__ENV.ADMIN_USER || 'admin', __ENV.ADMIN_PASSWORD || 'admin123');
   const ownerId = `k6-idem-${Date.now()}`;
   const idempotencyKey = `k6-idem-key-${Date.now()}`;
 
@@ -55,7 +59,7 @@ export function setup() {
 export default function (data) {
   const body = JSON.stringify({
     ownerId: data.ownerId,
-    merchantId: 'k6-merchant',
+    merchantId: __ENV.MERCHANT_ID || 'merch-001',
     totalAmount: 10000,
     currency: 'IDR',
     idempotencyKey: data.idempotencyKey,
@@ -74,4 +78,10 @@ export default function (data) {
     'tidak ada 500': (r) => r.status !== 500,
     '200 atau 409': (r) => [200, 409].includes(r.status),
   });
+}
+
+export function teardown(data) {
+  const res = http.get(`${BASE}/api/v1/ledger/accounts?ownerId=${data.ownerId}&currency=IDR`,
+    { headers: { Authorization: `Bearer ${data.adminToken}` } });
+  check(Number(res.json('content.0.balance')), { 'saldo terpotong sekali (90.000)': (b) => b === 90000 });
 }

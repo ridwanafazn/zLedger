@@ -9,7 +9,6 @@ spring:
     hikari:
       maximum-pool-size: 30
       minimum-idle: 10
-      connection-timeout: 20000
       idle-timeout: 300000
       max-lifetime: 1200000
 
@@ -37,7 +36,7 @@ server:
 logging:
   level:
     root: WARN
-    com.alfagift.finledger: INFO
+    com.kiosq.zledger: INFO
     org.springframework.kafka: ERROR
 
 management:

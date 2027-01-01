@@ -1,0 +1,111 @@
+# Kiosq sebagai beberapa service (ADR-013): gateway, ledger, order, inventory; stok di Oracle, pencarian di Elasticsearch.
+#   docker compose -f deploy/compose.split.yaml up -d --build
+#   bash deploy/seed-local.sh http://localhost:8090
+# API dan Swagger UI: http://localhost:8090/swagger-ui.html, jejak permintaan: http://localhost:16686
+# Perlu sekitar 5,5 GB memori Docker. Hanya untuk komputer sendiri: password-nya umum. Hapus beserta datanya: "down -v".
+name: kiosq-split
+
+x-service: &service
+  image: kiosq-local
+  build: ..
+  restart: unless-stopped
+  volumes: [ "./split/common.yml:/config/common.yml:ro" ]
+  healthcheck: { test: [ "CMD-SHELL", "wget -q --spider http://localhost:8081/actuator/health" ], interval: 5s, retries: 60 }
+x-env: &env
+  SPRING_CONFIG_IMPORT: file:/config/common.yml
+  JAVA_TOOL_OPTIONS: -Xmx384m
+  LEDGER_URL: http://ledger:8080
+  ORDER_URL: http://order:8080
+  INVENTORY_URL: http://inventory:8080
+  # Alamat pemanggil datang dari gateway, yang membuang header kiriman pemanggilnya.
+  SERVER_FORWARD_HEADERS_STRATEGY: framework
+# Saat pertama menyala, order dan inventory menyalin data awalnya dari database ledger.
+x-import: &import
+  APP_IMPORT_URL: jdbc:postgresql://postgres:5432/finledger
+  APP_IMPORT_USERNAME: finledger
+  APP_IMPORT_PASSWORD: lokal
+
+services:
+  gateway:
+    <<: *service
+    image: kiosq-gateway-local
+    build: ../gateway
+    environment: { <<: *env, JAVA_TOOL_OPTIONS: -Xmx192m, SERVER_FORWARD_HEADERS_STRATEGY: none }
+    ports: [ "127.0.0.1:8090:8080" ]
+
+  ledger:
+    <<: *service
+    depends_on: { postgres: { condition: service_healthy } }
+    environment:
+      <<: *env
+      SPRING_PROFILES_ACTIVE: ledger
+      DB_HOST: postgres
+      DB_USERNAME: finledger
+      DB_PASSWORD: lokal
+      STORAGE_LOCAL_PATH: /app/data/blob-store
+    volumes: [ "./split/common.yml:/config/common.yml:ro", "blobs:/app/data" ]
+
+  order:
+    <<: *service
+    depends_on: { ledger: { condition: service_healthy } }
+    environment:
+      <<: [ *env, *import ]
+      SPRING_PROFILES_ACTIVE: order
+      DB_URL: jdbc:postgresql://postgres:5432/kiosq_order
+      DB_USERNAME: finledger
+      DB_PASSWORD: lokal
+      SEARCH_ENABLED: "true"
+      SEARCH_URL: http://elasticsearch:9200
+
+  inventory:
+    <<: *service
+    depends_on: { ledger: { condition: service_healthy }, oracle: { condition: service_healthy } }
+    environment:
+      <<: [ *env, *import ]
+      SPRING_PROFILES_ACTIVE: inventory
+      APP_DATABASE: oracle
+      DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
+      DB_USERNAME: kiosq
+      DB_PASSWORD: lokal
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_DB: finledger, POSTGRES_USER: finledger, POSTGRES_PASSWORD: lokal }
+    volumes: [ "postgres:/var/lib/postgresql/data", "./split/postgres-order.sql:/docker-entrypoint-initdb.d/order.sql:ro" ]
+    healthcheck: { test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U finledger" ], interval: 5s, retries: 20 }
+
+  oracle:
+    image: gvenzl/oracle-free:23-slim-faststart
+    restart: unless-stopped
+    environment: { ORACLE_PASSWORD: lokal, APP_USER: kiosq, APP_USER_PASSWORD: lokal }
+    volumes: [ "oracle:/opt/oracle/oradata", "./split/oracle-grants.sql:/container-entrypoint-initdb.d/grants.sql:ro" ]
+    healthcheck: { test: [ "CMD", "healthcheck.sh" ], interval: 10s, retries: 60 }
+    mem_limit: 2g
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
+    restart: unless-stopped
+    environment: { discovery.type: single-node, xpack.security.enabled: "false", ES_JAVA_OPTS: -Xms384m -Xmx384m }
+    volumes: [ "elasticsearch:/usr/share/elasticsearch/data" ]
+    mem_limit: 1g
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --save "" --appendonly no
+
+  kafka:
+    extends: { file: compose.local.yaml, service: kafka }
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.76.0
+    restart: unless-stopped
+    environment: { MEMORY_MAX_TRACES: 5000 }
+    ports: [ "127.0.0.1:16686:16686" ]
+
+volumes:
+  postgres:
+  oracle:
+  elasticsearch:
+  blobs:

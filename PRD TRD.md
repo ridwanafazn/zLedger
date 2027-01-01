@@ -23,11 +23,11 @@ FinLedger Engine is a high-concurrency, double-entry ledger backend designed to 
 ## 4. Architecture Standards (Modular Monolith)
 The project must strictly follow Clean Architecture principles within a Monolith layout. 
 **Allowed Packages:**
-- `com.alfagift.finledger.domain` (Entities, Enums)
-- `com.alfagift.finledger.repository` (Spring Data JPA)
-- `com.alfagift.finledger.service` (Business Logic, Interfaces)
-- `com.alfagift.finledger.controller` (REST APIs)
-- `com.alfagift.finledger.infrastructure` (Kafka config, Redis config, AOP aspects, Exceptions)
+- `com.kiosq.zledger.domain` (Entities, Enums)
+- `com.kiosq.zledger.repository` (Spring Data JPA)
+- `com.kiosq.zledger.service` (Business Logic, Interfaces)
+- `com.kiosq.zledger.controller` (REST APIs)
+- `com.kiosq.zledger.infrastructure` (Kafka config, Redis config, AOP aspects, Exceptions)
 
 ## 5. System Best Practices (Strict Rules for Agent)
 1. **Double-Entry Rule:** `LedgerEntry` sum of DEBIT must exactly equal CREDIT for a single transaction.

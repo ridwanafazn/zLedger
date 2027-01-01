@@ -82,6 +82,7 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
+    # release.sh menamai ulang image dari registry menjadi nama ini.
     image: zledger-engine:prod
     restart: unless-stopped
     depends_on:
@@ -102,7 +103,12 @@ services:
       REDIS_HOST: redis
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       JWT_SECRET: ${JWT_SECRET:?isi JWT_SECRET di deploy/.env (minimal 32 byte)}
+      # Akun "admin" passwordnya publik di halaman login, jadi hanya boleh melihat.
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?isi ADMIN_PASSWORD di deploy/.env}
+      ADMIN_READ_ONLY: ${ADMIN_READ_ONLY:-true}
+      # Admin sungguhan milik pemilik aplikasi.
+      OWNER_ADMIN_USERNAME: ${OWNER_ADMIN_USERNAME:-owner-admin}
+      OWNER_ADMIN_PASSWORD: ${OWNER_ADMIN_PASSWORD:?isi OWNER_ADMIN_PASSWORD di deploy/.env}
       MERCHANT_PASSWORD: ${MERCHANT_PASSWORD:?isi MERCHANT_PASSWORD di deploy/.env}
       CUSTOMER_PASSWORD: ${CUSTOMER_PASSWORD:?isi CUSTOMER_PASSWORD di deploy/.env}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://localhost}
@@ -114,6 +120,10 @@ services:
     volumes:
       - app_data:/app/data
     mem_limit: 1g
+    # Tanpa batas, log bisa memenuhi disk VPS.
+    logging:
+      driver: json-file
+      options: { max-size: 20m, max-file: "5" }
 
   caddy:
     image: caddy:2-alpine

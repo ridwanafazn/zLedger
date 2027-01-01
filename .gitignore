@@ -25,9 +25,6 @@ spring-boot.log
 .DS_Store
 Thumbs.db
 
-# Docker
-.dockerignore
-
 # Test coverage
 target/site/
 jacoco*.exec

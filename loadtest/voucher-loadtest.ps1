@@ -11,6 +11,8 @@
     powershell -File loadtest/voucher-loadtest.ps1 -Users 20 -Quota 5
 #>
 param(
+    [string]$AdminUser = "admin",
+    [string]$AdminPassword = "admin123",
     [int]$Users = 20,
     [int]$Quota = 5,
     [int]$PointsCost = 100,
@@ -29,7 +31,7 @@ function Login([string]$user, [string]$pass) {
     return ($raw | ConvertFrom-Json).accessToken
 }
 
-$admin = Login "admin" "admin123"
+$admin = Login $AdminUser $AdminPassword
 $customer = Login "customer" "customer123"
 
 $suffix = [guid]::NewGuid().ToString("N").Substring(0, 6).ToUpper()

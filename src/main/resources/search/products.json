@@ -1,0 +1,31 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "analysis": {
+      "filter": {
+        "starts": { "type": "edge_ngram", "min_gram": 2, "max_gram": 15 }
+      },
+      "analyzer": {
+        "words": { "tokenizer": "standard", "filter": ["lowercase", "asciifolding"] },
+        "word_starts": { "tokenizer": "standard", "filter": ["lowercase", "asciifolding", "starts"] }
+      }
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "sku": { "type": "keyword", "fields": { "words": { "type": "text", "analyzer": "words" } } },
+      "name": {
+        "type": "text",
+        "analyzer": "words",
+        "fields": { "start": { "type": "text", "analyzer": "word_starts", "search_analyzer": "words" } }
+      },
+      "category": { "type": "keyword" },
+      "kind": { "type": "keyword" },
+      "status": { "type": "keyword" },
+      "components": { "type": "keyword" },
+      "componentCount": { "type": "integer" }
+    }
+  }
+}

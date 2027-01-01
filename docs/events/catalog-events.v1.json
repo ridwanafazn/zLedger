@@ -1,0 +1,12 @@
+{
+  "sku": "paket-sarapan",
+  "version": 3,
+  "name": "Paket Sarapan",
+  "category": "Sembako",
+  "unit": "paket",
+  "price": 98000,
+  "kind": "BUNDLE",
+  "status": "ACTIVE",
+  "components": ["beras-pandan-5kg", "telur-ayam-1kg"],
+  "occurredAt": "2026-12-30T05:14:09.120Z"
+}

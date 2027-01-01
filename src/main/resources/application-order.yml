@@ -1,0 +1,21 @@
+# Service order: katalog, rak belanja, pesanan, dan pengembalian (ADR-013).
+spring:
+  application:
+    name: kiosq-order
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
+      - org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/kiosq_order}
+  flyway:
+    locations: classpath:db/order
+    baseline-on-migrate: false
+  kafka:
+    consumer:
+      group-id: kiosq-order
+
+app:
+  services:
+    ledger: ${LEDGER_URL:http://localhost:8080}
+    inventory: ${INVENTORY_URL:http://localhost:8083}

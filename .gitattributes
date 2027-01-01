@@ -1,0 +1,2 @@
+# Skrip dijalankan di Linux; CRLF membuatnya gagal.
+*.sh text eol=lf

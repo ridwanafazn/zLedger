@@ -1,0 +1,23 @@
+# Konfigurasi bersama untuk gateway, ledger, order, dan inventory. Dibaca setiap service saat menyala lewat
+# SPRING_CONFIG_IMPORT, jadi satu perubahan di sini berlaku untuk semuanya setelah restart. Rahasia tidak ditaruh di sini.
+spring:
+  data:
+    redis:
+      host: redis
+  kafka:
+    bootstrap-servers: kafka:9092
+
+app:
+  services:
+    # Batas menunggu jawaban service lain. Harus lebih pendek dari jeda percobaan ulang saga (ADR-014).
+    timeout: 3s
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://jaeger:4318/v1/traces

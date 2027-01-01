@@ -1,0 +1,56 @@
+# Server lokal untuk mencoba Kiosq: http://localhost:8080. Password-nya umum, jadi hanya terbuka di komputer ini.
+#   docker compose -f deploy/compose.local.yaml up -d --build
+#   bash deploy/seed-local.sh
+# Menyala lagi sendiri bersama Docker Desktop. Hapus beserta datanya: tambahkan "down -v".
+name: kiosq-local
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_DB: finledger, POSTGRES_USER: finledger, POSTGRES_PASSWORD: lokal }
+    volumes: [ "postgres:/var/lib/postgresql/data" ]
+    healthcheck: { test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U finledger" ], interval: 5s, retries: 20 }
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --save "" --appendonly no
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    restart: unless-stopped
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m
+      KAFKA_NODE_ID: 0
+      KAFKA_PROCESS_ROLES: controller,broker
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 0@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      CLUSTER_ID: oolb5PTbW0GZH0uh5yBQvw
+
+  app:
+    image: kiosq-local
+    build: ..
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      DB_HOST: postgres
+      DB_USERNAME: finledger
+      DB_PASSWORD: lokal
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      STORAGE_LOCAL_PATH: /app/data/blob-store
+      JAVA_TOOL_OPTIONS: -Xmx512m
+    volumes: [ "blobs:/app/data" ]
+    ports: [ "127.0.0.1:8080:8080" ]
+
+volumes:
+  postgres:
+  blobs:

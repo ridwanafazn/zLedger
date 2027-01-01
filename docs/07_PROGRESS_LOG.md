@@ -68,8 +68,8 @@
 - PostgreSQL 16, Redis 7, Kafka 3.5 (KRaft, `cp-kafka` 7.5.0), S3Mock, Prometheus, Grafana via `docker-compose.yml`.
 - Testcontainers kini berjalan lokal **dan** di CI dengan system property
   `api.version=1.43` (Docker modern menolak API < 1.40).
-- k6 tidak tersedia; harness `loadtest/local-loadtest.ps1` dan
-  `loadtest/voucher-loadtest.ps1` dipakai untuk bukti konkurensi.
+- k6 dijalankan lewat container `grafana/k6:2.4.0` (cara di `docs/05`, Skenario 9). Harness PowerShell di
+  `loadtest/` tetap dipakai untuk bukti konkurensi lama.
 
 ## Known Issues / Utang Teknis
 
@@ -92,16 +92,13 @@
 9. Upload multipart mem-buffer file di memori (maksimum 5 MB). File yang lebih besar
    harus memakai jalur presigned (`presign` → PUT → `complete`), yang hanya tersedia
    saat `app.storage.type=s3`.
-10. `/actuator/prometheus` terbuka tanpa autentikasi; di produksi batasi lewat network policy
-   atau port manajemen terpisah.
+10. (selesai di F1.4) Metrik pindah ke port 8081 yang tidak dibuka ke internet.
 11. Alert masih tampil di Prometheus (`/alerts`); belum ada Alertmanager/Slack routing.
 12. Retensi berjalan harian pada satu instance; bila aplikasi di-scale-out, job perlu
     distributed lock (mis. ShedLock) agar tidak berjalan ganda.
-13. `merchantId` checkout tidak divalidasi: membayar ke username yang belum punya dompet membuat akun
-    REVENUE atas nama itu, dan pemiliknya tidak bisa berbelanja dari akun tersebut.
-14. Password akun `admin` demo sengaja publik. Siapa pun yang masuk dengannya bisa mengembalikan uang, menonaktifkan
-    akun demo, membuat admin baru, mengganti password `admin` sehingga pemiliknya terkunci, atau me-reset akun demo
-    sehingga tombol masuk demo berhenti berfungsi (seed tidak memulihkan password). Putuskan batasannya sebelum versi ini ditayangkan.
+13. (selesai di F1.4) Checkout hanya menerima akun toko yang terdaftar.
+14. Admin demo kini read-only, tetapi masih bisa membaca data pengguna dan transaksi, termasuk milik orang yang mendaftar sendiri.
+15. Batas percobaan masuk memakai IP yang terlihat backend. Lewat Vercel itu IP Vercel, jadi praktis per username.
 
 ## Riwayat Perubahan
 
@@ -131,6 +128,14 @@
 | 2026-12-27 | Fase S: kiosk punya layar `/pengembalian` dan `/pengguna`; daftar transaksi memuat `payerId` dan `reversedById` serta filter `ownerId` untuk admin; user buatan admin mendapat dompet dan tidak bisa mengambil alih dompet yang sudah ada; payout yang tertahan karena refund bisa diselesaikan dengan hitung ulang (ada test-nya) |
 | 2026-12-27 | Fase T: reset password oleh admin dan ganti password oleh pemilik akun (V11 `must_change_password`), dengan layarnya di kiosk; revokasi memakai waktu terbit token, sehingga token lama tidak hidup lagi saat akun diaktifkan kembali |
 | 2026-12-27 | Fase U: layar voucher untuk admin (`/voucher`) dan tiga voucher contoh dari `seed-demo.sh`; ringkasan dan detail transaksi memuat `ownerId`, sehingga Riwayat admin menyebut pemilik dompetnya; ubah status voucher mengunci barisnya supaya tidak bentrok dengan penukaran yang sedang berjalan |
+| 2026-12-30 | **F1 (fondasi), belum dipasang di VPS.** F1.1: backup, uji restore, dan restore. F1.2: Spring Boot 4.2.1, package `com.kiosq.zledger`. F1.3: outbox berurutan per kunci untuk banyak relay, dead-letter topic dengan kirim ulang, aplikasi tetap hidup tanpa Kafka. F1.4: lokasi (V13), enam role, admin demo read-only, batas percobaan masuk, metrik di port 8081. F1.5: image di GHCR, `release.sh` dengan rollback otomatis, angka acuan k6. F1.2 dan F1.3 harus dirilis bersama: dengan F1.2 saja, empat test poin lewat Kafka gagal |
+| 2026-12-30 | **F2 (katalog, toko, stok), belum dipasang di VPS.** F2.0: produk dan paket (V14), kelola produk dan lokasi. F2.1: ledger stok (V15) dengan pergerakan permanen, stok awal, dan rekonsiliasi. F2.2: kiosk belanja dari API per toko, `/produk/[sku]`, `/pilih-toko`, `/toko/stok`, `/pusat/produk`, `/pusat/lokasi`. F2.3: cache katalog bergenerasi. F2.4: data simulasi 500 toko dan 5.000 SKU, p95 katalog di bawah 200 ms. Pembelian belum mengurangi stok; itu F3 |
+| 2026-12-30 | **F3 (pesanan), belum dipasang di VPS.** F3.0–F3.2: pesanan dengan harga dari server, stok ditahan 15 menit lalu lepas sendiri, stok dan ledger dalam satu transaksi (V16). F3.3: `/pesanan`, `/pesanan/[id]`, `/toko/pesanan`. F3.4: voucher memotong belanja dan pengembalian per barang (V17). F3.5: 1.000 pembeli berebut 100 barang, tepat 100 lunas. V18 (hapus role `MERCHANT`) ditunda supaya rollback ke versi live tetap mungkin. Uji rilis menemukan `backup.sh` sesekali menolak dump yang utuh (`grep -q` dengan `pipefail`); sudah diperbaiki |
+| 2026-12-30 | **F4 (supply chain), belum dipasang di VPS.** F4.0–F4.2: supplier, pembelian, penerimaan per batch, pengiriman DC ke toko dengan batch terdekat kedaluwarsa lebih dulu (V18). F4.3–F4.5: usulan isi ulang dari event stok, opname dengan persetujuan, lacak dan tarik batch (V19). F4.6–F4.7: tabung dan galon bernomor seri, royalti per toko (V20). Dua belas halaman baru. Uji 1.000 pembeli menemukan pembayaran pertama yang bersamaan ke toko baru saling menggagalkan saat dompet toko dibuat; sudah diperbaiki. Penghapusan role `MERCHANT` tetap ditunda dan akan memakai nomor migrasi baru |
+| 2026-12-30 | **F5 (tiga service), belum dipasang di VPS.** F5.0: kontrak event berversi. F5.1: jejak OpenTelemetry. F5.2–F5.3: service ledger, order, dan inventory dari satu jar, dengan saga yang menyelesaikan atau membatalkan pesanan setelah gangguan (V21). F5.4: gateway. F5.5: pencarian Elasticsearch dari Kafka. F5.6: inventory di Oracle. VPS tetap memakai satu proses tanpa komponen baru. Uji di stack nyata menemukan dua hal: gateway hanya melewatkan 25 permintaan bersamaan per service lalu menganggap service rusak, dan pencarian menunggu tanpa batas saat Elasticsearch membeku; keduanya sudah diperbaiki dan dijaga test |
+| 2026-12-30 | **F6.0–F6.1 (load test pembanding dan JVM), di laptop.** F5 membayar dalam 20 ms, F4 11 ms, karena langkah saga ditulis ke disk satu per satu. Tiga setelan JVM lain tidak lebih baik, jadi tidak ada yang diubah. Nomor dokumen kini delapan karakter acak: dengan enam, dua pesanan mendapat nomor kembar |
+| 2026-12-30 | **F6.2 (simulasi gangguan), di laptop.** Tujuh gangguan saat transaksi berjalan: aplikasi, PostgreSQL, Redis, dan Kafka dimatikan atau dibekukan. Tidak ada tagihan ganda atau stok selisih. Diperbaiki: database mati kini dijawab `503` dalam 5 detik, login tidak lagi menyebut password salah, dan refresh token tidak hangus |
+| 2027-01-01 | **F6.3 (bukti dan dokumen), di laptop.** Tab "Hasil uji" di `/proof`, [runbook](09_RUNBOOK.md) yang perintahnya dicoba di stack lokal, studi kasus berbahasa Inggris, dan alert untuk pesanan yang tertahan. F6 selesai |
 
 ## Catatan CI
 
@@ -141,7 +146,7 @@
   (`SPRING_PROFILES_ACTIVE=dev` dipakai CI), sehingga `/actuator/prometheus` → 500.
   Diperbaiki di `e26fc9c` dan dijaga oleh regression test.
 - `ci.yml` (setiap push): unit + integration + SpotBugs + JaCoCo. Target < 5 menit.
-- Uji lokal terakhir: **217 unit + 38 integration**, cakupan instruksi 85%, baris 87%, cabang 66%.
+- Uji lokal terakhir (F5): **228 unit + 224 integration**, ditambah 14 test gateway. F2: **222 unit + 113 integration**. F1: 218 + 76. Sebelum F1: 217 + 38, cakupan instruksi 85%, baris 87%, cabang 66%.
   Integration test presigned upload memakai container `adobe/s3mock:3.5.2`, sehingga
   jalur S3 nyata ikut diuji di CI.
 - `security-scan.yml` (mingguan/manual/perubahan `pom.xml`): OWASP Dependency-Check.

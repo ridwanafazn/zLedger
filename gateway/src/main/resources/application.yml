@@ -1,0 +1,98 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: kiosq-gateway
+  cloud:
+    circuitbreaker:
+      # Bawaannya hanya 25 permintaan bersamaan per service, dan sisanya dihitung gagal sampai pemutus arus terbuka.
+      bulkhead: { resilience4j: { enabled: false } }
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 1000
+            response-timeout: 20s
+          # Digantikan ClientAddress.
+          x-forwarded: { enabled: false }
+          forwarded: { enabled: false }
+          default-filters:
+            # Browser menerima satu jawaban, bukan rincian koneksi antar service.
+            - RemoveResponseHeader=Server
+          routes:
+            - id: order
+              uri: ${ORDER_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/products/**,/api/v1/orders/**,/api/v1/store-orders/**,/api/v1/refunds/**,/api/v1/admin/search/**
+              filters:
+                - name: CircuitBreaker
+                  args: { name: order, fallbackUri: "forward:/unavailable/order" }
+            - id: inventory
+              uri: ${INVENTORY_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/stock/**,/api/v1/lots/**,/api/v1/recalls/**,/api/v1/stock-counts/**,/api/v1/purchase-orders/**,/api/v1/suppliers/**,/api/v1/stock-transfers/**,/api/v1/replenishment/**,/api/v1/assets/**
+              filters:
+                - name: CircuitBreaker
+                  args: { name: inventory, fallbackUri: "forward:/unavailable/inventory" }
+            # Sisanya milik ledger. /internal tidak punya rute, jadi tidak pernah terjangkau dari luar.
+            - id: ledger
+              uri: ${LEDGER_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/**
+              filters:
+                - name: CircuitBreaker
+                  args: { name: ledger, fallbackUri: "forward:/unavailable/ledger" }
+            - id: docs-ledger
+              uri: ${LEDGER_URL:http://localhost:8081}
+              predicates: [ "Path=/docs/ledger" ]
+              filters: [ "SetPath=/v3/api-docs" ]
+            - id: docs-order
+              uri: ${ORDER_URL:http://localhost:8082}
+              predicates: [ "Path=/docs/order" ]
+              filters: [ "SetPath=/v3/api-docs" ]
+            - id: docs-inventory
+              uri: ${INVENTORY_URL:http://localhost:8083}
+              predicates: [ "Path=/docs/inventory" ]
+              filters: [ "SetPath=/v3/api-docs" ]
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+  timelimiter:
+    configs:
+      default:
+        # Sedikit di atas response-timeout, supaya batas waktu di atas yang menentukan. Bawaannya hanya 1 detik.
+        timeout-duration: 21s
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    path: /swagger-ui.html
+    urls:
+      - { name: ledger, url: /docs/ledger }
+      - { name: order, url: /docs/order }
+      - { name: inventory, url: /docs/inventory }
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0}

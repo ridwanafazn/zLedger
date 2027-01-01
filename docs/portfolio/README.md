@@ -1,5 +1,8 @@
 # Bahan portofolio zLedger
 
+Studi kasus berbahasa Inggris untuk lamaran: [case-study.en.md](case-study.en.md). Isinya mencakup F1–F6. Teks dan gambar di bawah
+ini masih menjelaskan versi yang tayang di server publik.
+
 Teks dan gambar untuk halaman proyek. Semua gambar aplikasi diambil dari aplikasi yang berjalan
 lokal pada 27 Desember 2026, dengan data demo. Setiap angka bisa diulang dengan perintah di bagian akhir.
 

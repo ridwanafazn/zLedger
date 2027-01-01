@@ -92,6 +92,26 @@ groups:
           summary: "Banyak presigned upload kedaluwarsa"
           description: "{{ $value }} presigned upload tidak diselesaikan dalam 1 jam terakhir. Klien mungkin butuh TTL lebih panjang."
 
+  - name: finledger-messaging
+    rules:
+      - alert: FinLedgerDeadLetter
+        expr: increase(finledger_kafka_dead_lettered_total{application="finledger-engine"}[15m]) > 0
+        labels:
+          severity: warning
+          component: kafka
+        annotations:
+          summary: "Pesan Kafka gagal diproses"
+          description: "{{ $value }} pesan {{ $labels.topic }} masuk .dlt. Perbaiki penyebabnya, lalu POST /api/v1/admin/dead-letters/replay."
+
+      - alert: FinLedgerSagaStuck
+        expr: increase(finledger_saga_postponed_total{application="finledger-engine"}[30m]) > 3
+        labels:
+          severity: critical
+          component: order
+        annotations:
+          summary: "Pesanan tertahan di tengah jalan"
+          description: "Langkah {{ $labels.kind }} ditunda {{ $value }} kali dalam 30 menit. Lihat \"Pesanan tertahan\" di docs/09_RUNBOOK.md."
+
   - name: finledger-capacity
     rules:
       - alert: FinLedgerHikariPoolSaturated

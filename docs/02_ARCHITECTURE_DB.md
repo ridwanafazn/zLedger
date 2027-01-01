@@ -3,7 +3,9 @@
 ## 1. Architectural Pattern: Modular Monolith
 The project strictly follows Clean Architecture principles:
 `Controller (Delivery)` -> `Service (Use Cases)` -> `Repository (Data Access)` -> `Domain (Entities)`.
-Modules are logically separated (e.g., `account`, `ledger`, `transaction`), paving an easy migration path to Microservices if scaling demands it.
+Modules call each other only through ports. The same build runs as one process (the default, used on the VPS) or as three
+services, `ledger`, `order` and `inventory`, each with its own database behind Spring Cloud Gateway. See
+[ADR-013](ADR/013-service-split.md) and [ADR-014](ADR/014-order-saga.md).
 
 ## 2. Double-Entry Database Schema (PostgreSQL)
 
@@ -129,6 +131,10 @@ Detail keputusan: [`BLOB_STORAGE_DECISION.md`](BLOB_STORAGE_DECISION.md).
   - Tag global `application=finledger-engine`.
 - **Scrape:** Prometheus (`observability/prometheus.yml`, port 9090) menarik
   `host.docker.internal:8080/actuator/prometheus` setiap 15 detik.
+- **Jejak permintaan (F5.1):** OpenTelemetry lewat Micrometer Tracing. Satu jejak mencakup gateway, ketiga service, dan
+  consumer Kafka, karena `traceparent` ikut disimpan di outbox. Mati secara bawaan; nyalakan dengan `TRACING_SAMPLING` dan
+  `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT`.
+- **Saga:** `finledger.saga.*`, dan `finledger.circuit.open` per service tujuan di mode terpisah.
 - **Alert rules:** `observability/alert-rules.yml` (3 grup, 8 aturan):
   `FinLedgerDown`, `FinLedgerHigh5xxRate`, `FinLedgerHighLatencyP95`,
   `FinLedgerReconciliationDiscrepancy`, `FinLedgerSettlementRejected`,

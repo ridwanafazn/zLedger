@@ -5,6 +5,9 @@
 # ============================================================================
 
 spring:
+  # Bentuk JSON tetap sama dengan versi Jackson 2: respons idempotency di Redis masih cocok setelah upgrade.
+  jackson:
+    use-jackson2-defaults: true
   application:
     name: finledger-engine
 
@@ -19,16 +22,18 @@ spring:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:finledger}
     username: ${DB_USERNAME:finledger}
     password: ${DB_PASSWORD:finledger_dev_secret}
-    driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: 20
       minimum-idle: 5
-      connection-timeout: 30000
+      # Database mati: pembeli diberi tahu dalam 5 detik, bukan ditahan 30 detik.
+      connection-timeout: 5000
       idle-timeout: 600000
       max-lifetime: 1800000
 
   # --- JPA / Hibernate ---
   jpa:
+    # Koneksi database dilepas begitu transaksi selesai, bukan setelah respons terkirim.
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     show-sql: false
@@ -47,7 +52,7 @@ spring:
     baseline-version: 0
     baseline-description: "init"
     validate-on-migrate: true
-    clean-disabled: false
+    clean-disabled: true
     out-of-order: false
 
   # --- Redis ---
@@ -55,24 +60,23 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      # Bawaannya 60 detik: Redis yang macet akan menahan semua permintaan.
+      timeout: 2s
+      connect-timeout: 2s
       lettuce:
         shutdown-timeout: 200ms
+
+  # --- Pencarian (opsional, app.search.enabled) ---
+  elasticsearch:
+    uris: ${SEARCH_URL:http://localhost:9200}
+    connection-timeout: 1s
+    socket-timeout: 5s
 
   # --- Kafka ---
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
-    producer:
-      key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
-      acks: all
-      retries: 3
     consumer:
       group-id: finledger-engine
-      auto-offset-reset: earliest
-      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
-    properties:
-      spring.json.trusted.packages: "com.alfagift.finledger.domain,com.alfagift.finledger.infrastructure.kafka"
 
 # --- Server ---
 server:
@@ -91,7 +95,8 @@ springdoc:
     path: /swagger-ui.html
     operationsSorter: alpha
     tagsSorter: alpha
-  packages-to-scan: com.alfagift.finledger.controller
+  packages-to-scan: com.kiosq.zledger
+  paths-to-exclude: /internal/**
   default-consumes-media-type: application/json
   default-produces-media-type: application/json
 
@@ -103,6 +108,22 @@ app:
     poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:2000}
     max-attempts: ${OUTBOX_MAX_ATTEMPTS:5}
     requeue-interval-ms: ${OUTBOX_REQUEUE_INTERVAL_MS:300000}
+  catalog:
+    # Harus sama dengan images.remotePatterns di next.config.ts Kiosq.
+    image-sources: "https://images.openfoodfacts.org/images/products/,https://images.openbeautyfacts.org/images/products/,https://upload.wikimedia.org/wikipedia/commons/"
+  search:
+    # Tanpa Elasticsearch, pencarian memakai PostgreSQL: tetap berjalan, tetapi tidak toleran salah ketik.
+    enabled: ${SEARCH_ENABLED:false}
+  order:
+    # Stok ditahan selama ini sejak pesanan dibuat.
+    payment-window: ${ORDER_PAYMENT_WINDOW:15m}
+    expiry-interval-ms: ${ORDER_EXPIRY_INTERVAL_MS:15000}
+  stock:
+    # Batch yang baru kedaluwarsa dipisahkan dari stok paling lambat selama ini setelah tengah malam WIB.
+    quarantine-interval-ms: ${STOCK_QUARANTINE_INTERVAL_MS:300000}
+  replenishment:
+    # Cadangan untuk event stok yang terlewat, misalnya selama Kafka mati.
+    check-interval-ms: ${REPLENISHMENT_CHECK_INTERVAL_MS:600000}
   registration:
     # Saldo awal dompet akun yang mendaftar sendiri (belum ada fitur isi saldo). 0 = tanpa saldo.
     welcome-idr: ${WELCOME_BALANCE_IDR:500000}
@@ -147,15 +168,26 @@ app:
       - username: admin
         password: ${ADMIN_PASSWORD:admin123}
         roles: [ADMIN]
+        # true bila password-nya diumumkan (halaman demo): bisa melihat, tidak bisa mengubah.
+        read-only: ${ADMIN_READ_ONLY:false}
+      # Admin pemilik. Dibuat hanya bila OWNER_ADMIN_PASSWORD diisi; wajib bila ADMIN_READ_ONLY=true.
+      - username: ${OWNER_ADMIN_USERNAME:owner-admin}
+        password: ${OWNER_ADMIN_PASSWORD:}
+        roles: [ADMIN]
       - username: merchant
         password: ${MERCHANT_PASSWORD:merchant123}
-        roles: [MERCHANT]
+        roles: [FRANCHISE_OWNER, CUSTOMER]
+        locations:
+          FRANCHISE_OWNER: [toko-001]
       - username: customer
         password: ${CUSTOMER_PASSWORD:customer123}
         roles: [CUSTOMER]
 
 # --- Actuator (Production Monitoring) ---
 management:
+  # Port terpisah: reverse proxy tidak meneruskannya, jadi metrik tidak terbuka ke internet.
+  server:
+    port: ${MANAGEMENT_PORT:8081}
   endpoints:
     web:
       exposure:
@@ -180,13 +212,27 @@ management:
     metrics:
       export:
         enabled: true
+  # Metrik diambil Prometheus, tidak dikirim lewat OTLP.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  # Id jejak selalu ada di log dan diteruskan antar service. Jejaknya baru dikirim bila alamat kolektornya diisi lewat
+  # MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT dan bagiannya di atas 0.
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0}
+  health:
+    # Pencarian punya cadangan di PostgreSQL, jadi Elasticsearch yang mati tidak membuat aplikasi tidak sehat.
+    elasticsearch:
+      enabled: false
 
 # --- Logging ---
 logging:
   level:
     root: INFO
-    com.alfagift.finledger: DEBUG
+    com.kiosq.zledger: DEBUG
     org.springframework.kafka: WARN
     org.hibernate.SQL: WARN
   pattern:
-    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{correlationId:-no-request-id}] %logger{36} - %msg%n"
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{correlationId:-no-request-id}] [%X{traceId:--}] %logger{36} - %msg%n"

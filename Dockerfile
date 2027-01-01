@@ -20,6 +20,9 @@ RUN mvn clean package -DskipTests -B -q
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
+# Perbaikan keamanan Alpine sering lebih baru daripada image dasarnya
+RUN apk upgrade --no-cache
+
 # Non-root user for security
 RUN addgroup -S spring && adduser -S spring -G spring
 
@@ -33,8 +36,9 @@ COPY --from=build /build/target/*.jar app.jar
 
 # Healthcheck (Actuator must be enabled)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:8080/actuator/health || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://localhost:8081/actuator/health || exit 1
 
-EXPOSE 8080
+# 8081 = actuator (health, metrik); jangan dibuka ke internet
+EXPOSE 8080 8081
 
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
