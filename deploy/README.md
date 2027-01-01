@@ -124,6 +124,8 @@ docker compose down                          # hentikan (data tetap di volume)
 
 ### Memasang versi baru
 
+Untuk rilis pertama dari versi lama ke F6, ikuti [RELEASE-F6.md](RELEASE-F6.md).
+
 ```bash
 git pull
 ./release.sh ghcr.io/ridwanafazn/zledger:<sha commit di main>

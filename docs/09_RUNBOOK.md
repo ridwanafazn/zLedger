@@ -166,7 +166,7 @@ du -sh /var/backups/zledger
 docker ps -q | xargs docker inspect -f '{{.LogPath}} {{.Name}}' | while read -r f n; do du -h "$f" | sed "s|$| $n|"; done
 ```
 
-- Log container tidak dibatasi oleh `compose.yaml`. Kosongkan yang besar dengan `truncate -s 0 <file>`.
+- Log aplikasi dibatasi 100 MB; log container lain tidak. Kosongkan yang besar dengan `truncate -s 0 <file>`.
 - `docker image prune` membuang image tanpa nama; `zledger-engine:prod` dan `:previous` tidak ikut.
 - Backup lama boleh dihapus setelah `./verify-backup.sh` lolos untuk yang terbaru.
 

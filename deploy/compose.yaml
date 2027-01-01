@@ -120,6 +120,10 @@ services:
     volumes:
       - app_data:/app/data
     mem_limit: 1g
+    # Tanpa batas, log bisa memenuhi disk VPS.
+    logging:
+      driver: json-file
+      options: { max-size: 20m, max-file: "5" }
 
   caddy:
     image: caddy:2-alpine
