@@ -5,7 +5,7 @@
 # ============================================================================
 
 # ---- Build Stage ----
-FROM maven:3.9.9-eclipse-temurin-21 AS build
+FROM maven:3.10.2-eclipse-temurin-27 AS build
 WORKDIR /build
 
 # Cache dependencies first (better layer caching)
