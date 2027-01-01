@@ -1,10 +1,10 @@
 # Bahan portofolio zLedger
 
-Studi kasus berbahasa Inggris untuk lamaran: [case-study.en.md](case-study.en.md). Isinya mencakup F1–F6. Teks dan gambar di bawah
-ini masih menjelaskan versi yang tayang di server publik.
+Studi kasus berbahasa Inggris untuk lamaran: [case-study.en.md](case-study.en.md). Isinya mencakup F1–F6.
 
-Teks dan gambar untuk halaman proyek. Semua gambar aplikasi diambil dari aplikasi yang berjalan
-lokal pada 27 Desember 2026, dengan data demo. Setiap angka bisa diulang dengan perintah di bagian akhir.
+Teks dan gambar untuk halaman proyek. Gambar aplikasi diambil pada 1 Januari 2027 dari situs yang tayang
+(https://finledger-pos.vercel.app), dengan data demo. Gambar 13, 14, dan splash masih dari aplikasi lokal pada 27 Desember 2026,
+karena situs publik belum punya pencairan dan pengembalian. Setiap angka bisa diulang dengan perintah di bagian akhir.
 
 ## Tagline
 
@@ -16,7 +16,7 @@ Backend dan frontend, dikerjakan sendiri.
 
 ## Stack
 
-Java 21, Spring Boot 3.4, PostgreSQL 16, Redis 7, Apache Kafka, Flyway, Testcontainers, Prometheus, Grafana,
+Java 21, Spring Boot 4.2, PostgreSQL 16, Redis 7, Apache Kafka, Flyway, Testcontainers, Prometheus, Grafana,
 Docker, Next.js 16, React 19, TypeScript, Tailwind CSS 4.
 
 ## Ringkasan
@@ -45,7 +45,7 @@ masuknya. Halaman bukti menjalankan uji tagihan ganda, rebutan voucher, dan reko
   hasilnya. Salah catat dibetulkan dengan jurnal balik, bukan dengan mengubah entri lama.
 - **Toko dibayar per periode.** Admin menghitung hasil penjualan, membuat batch, lalu membayarnya sekali. Periode
   tidak bisa bertumpuk, dan permintaan bayar yang dikirim ulang tidak membayar dua kali. Fee 1% tercatat sebagai pendapatan di jurnal yang sama.
-- **255 test backend dan 76 test kiosk.** Test integrasi memakai PostgreSQL, Redis, dan S3Mock sungguhan di container.
+- **471 test backend dan 145 test kiosk.** Test integrasi memakai PostgreSQL, Redis, dan S3Mock sungguhan di container.
   Kiosk diperiksa dengan axe di ponsel dan desktop tanpa temuan WCAG 2.2 AA.
 
 ## Gambar
@@ -62,11 +62,14 @@ masuknya. Halaman bukti menjalankan uji tagihan ganda, rebutan voucher, dan reko
 | `zledger-07-konkurensi.webp` | Dua puluh peminat, lima voucher | `zledger-07-concurrency-proof` |
 | `zledger-08-rekonsiliasi.webp` | Setiap saldo cocok dengan jurnalnya | `zledger-08-reconciliation-proof` |
 | `zledger-09-swagger.webp` | Dokumentasi API di Swagger UI | `zledger-09-swagger` |
-| `zledger-10-cakupan-test.webp` | Laporan JaCoCo, 85% instruksi | `zledger-10-ci-coverage` |
+| `zledger-10-cakupan-test.webp` | Laporan JaCoCo dari CI, 93% instruksi | `zledger-10-ci-coverage` |
 | `zledger-11-arsitektur.webp` | Alur satu pembayaran dari kiosk sampai poin masuk | baru |
 | `zledger-12-ponsel.webp` | Belanja, bayar, dan struk di ponsel | baru |
 | `zledger-13-pencairan.webp` | Batch toko yang sudah dibayar setelah dipotong pengembalian, dengan jurnalnya | baru |
 | `zledger-14-pengembalian.webp` | Belanja yang sudah dikembalikan, dengan jurnal baliknya | baru |
+| `zledger-15-hasil-uji.webp` | Tujuh komponen dimatikan saat orang membayar, dan hasilnya | baru |
+| `zledger-16-stok.webp` | Sisa stok per barang di satu toko | baru |
+| `zledger-17-waralaba.webp` | Penjualan toko waralaba dan uang yang menunggu dicairkan | baru |
 | `zledger-splash.webp` | Logo Kiosq terbentuk dari gagang dan keranjang saat aplikasi dibuka (gambar bergerak) | baru |
 
 Foto produk: Open Food Facts, Open Beauty Facts (CC BY-SA), VinhNguyen.1257 lewat Wikimedia Commons
@@ -75,7 +78,7 @@ kredit ini di halaman portofolio. Logo teknologi dari Simple Icons; merek milik 
 
 ## Penayangan
 
-Dipakai di https://ridwanafazn.my.id/projects/zledger sejak 27 Desember 2026. Di Cloudinary, gambarnya bernama
+Dipakai di https://ridwanafazn.my.id/projects/zledger sejak 27 Desember 2026. Gambar 1 Januari 2027 belum diunggah ke sana. Di Cloudinary, gambarnya bernama
 `portfolio/zledger-v2-<nama>`, misalnya `zledger-v2-04-struk`. Gambar lama dibiarkan di sana untuk jaga-jaga.
 Isi halamannya ada di database situs portofolio, jadi perubahan teks di sini tidak otomatis tampil.
 
@@ -83,7 +86,7 @@ Isi halamannya ada di database situs portofolio, jadi perubahan teks di sini tid
 
 | Klaim | Cara |
 |---|---|
-| 255 test backend dan cakupannya | `mvn verify`, lalu buka `target/site/jacoco/index.html` |
-| 76 test kiosk | `npm test` di `finledger-pos` |
+| 471 test backend dan cakupannya | `mvn verify` (457), lalu buka `target/site/jacoco/index.html`; `mvn -f gateway/pom.xml verify` (14) |
+| 145 test kiosk | `npm test` di `finledger-pos` |
 | Tagihan ganda, voucher, rekonsiliasi | Halaman `/proof` dengan akun admin |
 | 50 permintaan bersamaan | [`docs/05_LOAD_TEST_PROOFS.md`](../05_LOAD_TEST_PROOFS.md), skenario 2 dan 5 |

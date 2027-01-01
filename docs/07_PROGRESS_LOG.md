@@ -136,6 +136,7 @@
 | 2026-12-30 | **F6.0–F6.1 (load test pembanding dan JVM), di laptop.** F5 membayar dalam 20 ms, F4 11 ms, karena langkah saga ditulis ke disk satu per satu. Tiga setelan JVM lain tidak lebih baik, jadi tidak ada yang diubah. Nomor dokumen kini delapan karakter acak: dengan enam, dua pesanan mendapat nomor kembar |
 | 2026-12-30 | **F6.2 (simulasi gangguan), di laptop.** Tujuh gangguan saat transaksi berjalan: aplikasi, PostgreSQL, Redis, dan Kafka dimatikan atau dibekukan. Tidak ada tagihan ganda atau stok selisih. Diperbaiki: database mati kini dijawab `503` dalam 5 detik, login tidak lagi menyebut password salah, dan refresh token tidak hangus |
 | 2027-01-01 | **F6.3 (bukti dan dokumen), di laptop.** Tab "Hasil uji" di `/proof`, [runbook](09_RUNBOOK.md) yang perintahnya dicoba di stack lokal, studi kasus berbahasa Inggris, dan alert untuk pesanan yang tertahan. F6 selesai |
+| 2027-01-01 | **F1–F6 terpasang di VPS dan Vercel.** Backend `450f948`, skema V11 ke V21, situs putus 2 menit. Backup dan uji restore lulus sebelum dan sesudah rilis, selisih 0 (menutup F1.1 dan F1.5). RAM tersedia sesudah rilis 2,2 GB. Backup harian jam 02.00 WIB lewat cron; salinan di luar VPS belum otomatis. Metrik internal tidak lagi terbuka untuk umum. Gambar portofolio diambil ulang dari situs yang tayang |
 
 ## Catatan CI
 

@@ -6,7 +6,7 @@ through Kafka, and pays stores for what they sold.
 
 [Try the app](https://finledger-pos.vercel.app) · [API docs](https://zledger.191-222-34-92.sslip.io/swagger-ui/index.html) · [Front-end code](https://github.com/ridwanafazn/finledger-pos)
 
-The public server still runs an earlier version; the stock, order and supply chain parts below are not deployed yet.
+The public server has run this version since 1 January 2027, as a single process.
 
 [![Java 21](https://img.shields.io/badge/Java-21%20LTS-007396?logo=java)](https://openjdk.org/projects/jdk/21/)
 [![Spring Boot 4.2](https://img.shields.io/badge/Spring%20Boot-4.2-6DB33F?logo=spring-boot)](https://spring.io/projects/spring-boot)
